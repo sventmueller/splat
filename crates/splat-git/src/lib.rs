@@ -119,6 +119,11 @@ impl Repository {
         Ok(Some(commit_of(&self.store()?, head)?.0))
     }
 
+    /// The text of the repository's shared configuration, `None` when it has none; it is read, never run.
+    pub fn config(&self) -> Result<Option<Vec<u8>>, ReadError> {
+        read_small(&self.common_dir.join("config"), MAX_CONFIG)
+    }
+
     fn check_format(&self) -> Result<(), ReadError> {
         match read_small(&self.common_dir.join("config"), MAX_CONFIG)? {
             Some(config) => config::check_format(&config),

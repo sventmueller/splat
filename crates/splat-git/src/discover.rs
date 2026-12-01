@@ -5,11 +5,11 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use crate::Repository;
-use crate::source::read_small;
+use crate::source::{is_missing, read_small};
+use crate::{ReadError, Repository};
 
-/// Far more than the longest path of any file system.
-const MAX_POINTER_FILE: u64 = 64 << 10;
+/// The longest `.git` file or `commondir` read; git itself refuses a `.git` file above this size.
+const MAX_POINTER_FILE: u64 = 1 << 20;
 
 /// The canonical form of a path, which may lead to something that is gone: what still exists of it is canonical then.
 pub(crate) fn canonical(path: &Path) -> io::Result<PathBuf> {
@@ -44,23 +44,43 @@ pub(crate) fn find(file: &Path) -> Option<Repository> {
 
 /// Worktrees and submodules have a file `.git` with the line `gitdir: <path>`, relative to the folder of that file.
 fn follow_pointer(work_tree: &Path, pointer: &Path) -> Option<Repository> {
-    let text = String::from_utf8(read_small(pointer, MAX_POINTER_FILE).ok()??).ok()?;
-    let target = text
-        .strip_prefix("gitdir:")?
-        .trim_start_matches(' ')
-        .trim_end_matches(['\n', '\r']);
-    repository_at(work_tree, &work_tree.join(target))
+    let text = pointer_file(pointer).ok()??;
+    repository_at(work_tree, &work_tree.join(gitdir(&text)?))
+}
+
+/// The text of a `.git` file or `commondir`, `None` when there is none; damaged when it is a link, which git never makes
+/// of them, too large or not UTF-8.
+fn pointer_file(path: &Path) -> Result<Option<String>, ReadError> {
+    match fs::symlink_metadata(path) {
+        Ok(metadata) if metadata.file_type().is_symlink() => return Err(ReadError::Damaged),
+        Err(error) if is_missing(&error) => return Ok(None),
+        _ => {}
+    }
+    match read_small(path, MAX_POINTER_FILE)? {
+        Some(bytes) => String::from_utf8(bytes).map(Some).map_err(|_| ReadError::Damaged),
+        None => Ok(None),
+    }
+}
+
+/// The folder a `.git` file names, read as git reads it: `gitdir: ` and the rest, without the line breaks at its end and
+/// up to a NUL, which ends the path for git.
+pub(crate) fn gitdir(text: &str) -> Option<&str> {
+    let path = git_path(text.strip_prefix("gitdir: ")?);
+    (!path.is_empty()).then_some(path)
+}
+
+/// A path written in one of git's files, as git takes it: without the line breaks at its end and up to a NUL.
+pub(crate) fn git_path(text: &str) -> &str {
+    let text = text.trim_end_matches(['\n', '\r']);
+    text.split('\0').next().unwrap_or(text)
 }
 
 /// A git directory has `HEAD` of its own; objects and refs lie in the directory its file `commondir` names, if it has one, which
 /// is how a linked worktree shares them with the main one.
 fn repository_at(work_tree: &Path, git_dir: &Path) -> Option<Repository> {
     let git_dir = git_dir.canonicalize().ok()?;
-    let common_dir = match read_small(&git_dir.join("commondir"), MAX_POINTER_FILE).ok()? {
-        Some(text) => {
-            let text = String::from_utf8(text).ok()?;
-            git_dir.join(text.trim_end_matches(['\n', '\r'])).canonicalize().ok()?
-        }
+    let common_dir = match pointer_file(&git_dir.join("commondir")).ok()? {
+        Some(text) => git_dir.join(git_path(&text)).canonicalize().ok()?,
         None => git_dir.clone(),
     };
     let complete =
@@ -138,6 +158,39 @@ mod tests {
         let found = find(&temp.path().join("a.md")).unwrap();
         assert_eq!(found.work_tree, temp.path().canonicalize().unwrap());
         assert_eq!(found.git_dir, main.git_dir().canonicalize().unwrap());
+    }
+
+    #[test]
+    fn a_pointer_file_is_read_as_git_reads_it() {
+        assert_eq!(gitdir("gitdir: a/b\r\n"), Some("a/b"));
+        assert_eq!(gitdir("gitdir:  a"), Some(" a"));
+        assert_eq!(gitdir("gitdir: a\0b\n"), Some("a"));
+        assert_eq!(gitdir("gitdir: a\nb\n"), Some("a\nb"));
+        assert_eq!(gitdir("gitdir:a"), None);
+        assert_eq!(gitdir("gitdir: \n"), None);
+        assert_eq!(git_path("../..\r\n"), "../..");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_in_place_of_a_pointer_file_ends_the_search() {
+        let main = HandMade::new();
+        let temp = Temp::new();
+        fs::write(
+            temp.path().join("real"),
+            format!("gitdir: {}\n", main.git_dir().display()),
+        )
+        .unwrap();
+        std::os::unix::fs::symlink(temp.path().join("real"), temp.path().join(".git")).unwrap();
+        assert_eq!(find(&temp.path().join("a.md")).map(|found| found.work_tree), None);
+    }
+
+    #[test]
+    fn a_pointer_file_above_the_bound_ends_the_search() {
+        let temp = Temp::new();
+        let file = fs::File::create(temp.path().join(".git")).unwrap();
+        file.set_len(MAX_POINTER_FILE + 1).unwrap();
+        assert_eq!(find(&temp.path().join("a.md")).map(|found| found.work_tree), None);
     }
 
     #[test]

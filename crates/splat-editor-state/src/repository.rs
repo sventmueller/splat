@@ -1,6 +1,6 @@
 //! The code host of the Git repository a document lies in, which `@name`, `#12` and `!7` in its text point into.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 /// A repository on GitHub or GitLab, which `@name`, `#123` and `!123` point into.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -31,40 +31,11 @@ pub fn repository_root(dir: &Path) -> Option<&Path> {
     dir.ancestors().find(|d| d.join(".git").exists())
 }
 
-/// The repository the folder lies in, from the `origin` remote of its Git configuration. It reads the disk.
+/// The repository the folder lies in, from the `origin` remote of its Git configuration. It reads the disk, through
+/// `splat-git`, which finds the repository as git does and reads no file without bound.
 pub fn find_repository(dir: &Path) -> Option<Repository> {
-    let git = dir.ancestors().map(|d| d.join(".git")).find(|g| g.exists())?;
-    let git_dir = if git.is_file() {
-        // A worktree or submodule names its real Git folder in a file.
-        let text = git_file(&git)?;
-        let target = PathBuf::from(text.trim().strip_prefix("gitdir:")?.trim());
-        let target = if target.is_absolute() {
-            target
-        } else {
-            git.parent()?.join(target)
-        };
-        let common = target.join("commondir");
-        match git_file(&common) {
-            Some(rel) => target.join(rel.trim()),
-            None => target,
-        }
-    } else {
-        git
-    };
-    let config = git_file(&git_dir.join("config"))?;
-    remote_repository(&config)
-}
-
-/// Far more than any Git configuration holds.
-const MAX_GIT_FILE: u64 = 1 << 20;
-
-/// The text of a small regular file: opening a named pipe from an unpacked archive would wait for a writer for good.
-fn git_file(path: &Path) -> Option<String> {
-    let meta = std::fs::metadata(path).ok()?;
-    if !meta.is_file() || meta.len() > MAX_GIT_FILE {
-        return None;
-    }
-    std::fs::read_to_string(path).ok()
+    let config = splat_git::find(dir)?.config().ok()??;
+    remote_repository(&String::from_utf8(config).ok()?)
 }
 
 /// The repository the `origin` remote of a Git configuration points to.
@@ -138,6 +109,11 @@ mod tests {
         let main_git = root.join("main/.git");
         let worktree = root.join("worktree");
         std::fs::create_dir_all(main_git.join("worktrees/wt")).unwrap();
+        for folder in ["objects", "refs"] {
+            std::fs::create_dir_all(main_git.join(folder)).unwrap();
+        }
+        std::fs::write(main_git.join("HEAD"), "ref: refs/heads/main\n").unwrap();
+        std::fs::write(main_git.join("worktrees/wt/HEAD"), "ref: refs/heads/wt\n").unwrap();
         std::fs::create_dir_all(worktree.join("docs")).unwrap();
         std::fs::write(
             main_git.join("config"),
@@ -163,7 +139,10 @@ mod tests {
     fn a_pipe_in_place_of_a_git_file_is_not_opened() {
         let root = std::env::temp_dir().join(format!("splat-git-pipe-{}", std::process::id()));
         let git = root.join(".git");
-        std::fs::create_dir_all(&git).unwrap();
+        for folder in ["objects", "refs"] {
+            std::fs::create_dir_all(git.join(folder)).unwrap();
+        }
+        std::fs::write(git.join("HEAD"), "ref: refs/heads/main\n").unwrap();
         let Ok(status) = std::process::Command::new("mkfifo").arg(git.join("config")).status() else {
             eprintln!("mkfifo is absent: skipped");
             return;
