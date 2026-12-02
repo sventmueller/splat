@@ -3,7 +3,7 @@
 
 use std::ffi::{CString, c_char, c_int, c_void};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock, PoisonError};
 
 use block2::{Block, RcBlock};
 
@@ -16,6 +16,12 @@ unsafe extern "C" {
     fn xpc_connection_cancel(connection: Object);
     fn xpc_connection_get_pid(connection: Object) -> libc::pid_t;
     fn xpc_connection_send_message(connection: Object, message: Object);
+    fn xpc_connection_send_message_with_reply(
+        connection: Object,
+        message: Object,
+        queue: *mut c_void,
+        handler: &Block<dyn Fn(Object)>,
+    );
     fn xpc_connection_send_message_with_reply_sync(connection: Object, message: Object) -> Object;
     fn xpc_dictionary_create(keys: *const *const c_char, values: *const Object, count: usize) -> Object;
     fn xpc_dictionary_create_reply(original: Object) -> Object;
@@ -23,8 +29,11 @@ unsafe extern "C" {
     fn xpc_dictionary_set_fd(dictionary: Object, key: *const c_char, fd: c_int);
     fn xpc_dictionary_dup_fd(dictionary: Object, key: *const c_char) -> c_int;
     fn xpc_dictionary_set_bool(dictionary: Object, key: *const c_char, value: bool);
+    fn xpc_dictionary_set_uint64(dictionary: Object, key: *const c_char, value: u64);
+    fn xpc_dictionary_get_uint64(dictionary: Object, key: *const c_char) -> u64;
     fn xpc_dictionary_get_bool(dictionary: Object, key: *const c_char) -> bool;
     fn xpc_get_type(object: Object) -> *const c_void;
+    fn xpc_retain(object: Object) -> Object;
     fn xpc_release(object: Object);
     fn xpc_main(handler: extern "C" fn(Object)) -> !;
     static _xpc_type_dictionary: u8;
@@ -33,6 +42,8 @@ unsafe extern "C" {
 const STREAM: &std::ffi::CStr = c"stream";
 const NATIVE: &std::ffi::CStr = c"native";
 const TAKEN: &std::ffi::CStr = c"taken";
+const BEGIN: &std::ffi::CStr = c"begin";
+const DONE: &std::ffi::CStr = c"done";
 
 /// What the app may tell the service besides handing it a socket.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -118,6 +129,30 @@ impl Connection {
         taken.then(|| unsafe { xpc_connection_get_pid(self.0) })
     }
 
+    /// Tells the service that request `id`, above zero, is on its way over a socket. macOS runs the service at
+    /// background priority unless a message of the app waits for its reply, and knows nothing of the sockets; so the
+    /// service owes this message its reply until `done`.
+    pub fn begin(&self, id: u64) {
+        let message = Message::new();
+        let ignore = RcBlock::new(|_: Object| {});
+        // SAFETY: A resumed connection and a dictionary; without a queue the reply comes on the connection's own, and
+        // libxpc copies the handler.
+        unsafe {
+            xpc_dictionary_set_uint64(message.0, BEGIN.as_ptr(), id);
+            xpc_connection_send_message_with_reply(self.0, message.0, std::ptr::null_mut(), &ignore);
+        }
+    }
+
+    /// Tells the service that request `id` has ended.
+    pub fn done(&self, id: u64) {
+        let message = Message::new();
+        // SAFETY: The message is a dictionary, the connection resumed.
+        unsafe {
+            xpc_dictionary_set_uint64(message.0, DONE.as_ptr(), id);
+            xpc_connection_send_message(self.0, message.0);
+        }
+    }
+
     pub fn tell(&self, order: Order) {
         let message = Message::new();
         // SAFETY: The message is a dictionary, the connection resumed.
@@ -157,7 +192,8 @@ fn guarded(f: impl FnOnce()) {
 
 extern "C" fn accept(peer: Object) {
     guarded(|| {
-        let handler = RcBlock::new(|message: Object| guarded(|| receive(message)));
+        let from = peer as usize;
+        let handler = RcBlock::new(move |message: Object| guarded(|| receive(message, from)));
         // SAFETY: A new connection libxpc hands over, not resumed yet; libxpc copies the handler.
         unsafe {
             xpc_connection_set_event_handler(peer, &handler);
@@ -166,8 +202,66 @@ extern "C" fn accept(peer: Object) {
     });
 }
 
-fn receive(message: Object) {
+/// A message of the app that gets its reply once the request it announced has ended.
+struct Owed {
+    /// The connection it came on, only ever compared.
+    from: usize,
+    id: u64,
+    message: Object,
+}
+
+// SAFETY: libxpc objects are reference counted with atomic operations and their calls may come from any thread.
+unsafe impl Send for Owed {}
+
+impl Owed {
+    /// Keeps `message` of connection `from`, which announced request `id`.
+    fn keep(message: Object, from: usize, id: u64) -> Owed {
+        // SAFETY: A dictionary libxpc handed over; the reference taken is given back on drop.
+        unsafe { xpc_retain(message) };
+        Owed { from, id, message }
+    }
+}
+
+impl Drop for Owed {
+    fn drop(&mut self) {
+        // SAFETY: The message is a dictionary this value holds a reference to; a reply on a connection that has gone
+        // reaches nobody.
+        unsafe {
+            let reply = xpc_dictionary_create_reply(self.message);
+            if !reply.is_null() {
+                xpc_connection_send_message(xpc_dictionary_get_remote_connection(self.message), reply);
+                xpc_release(reply);
+            }
+            xpc_release(self.message);
+        }
+    }
+}
+
+static OWED: Mutex<Vec<Owed>> = Mutex::new(Vec::new());
+
+/// Replies to the messages `ended` picks.
+fn settle(ended: impl Fn(&Owed) -> bool) {
+    OWED.lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .retain(|owed| !ended(owed));
+}
+
+fn receive(message: Object, from: usize) {
     if !is_dictionary(message) {
+        // The app let the connection go.
+        settle(|owed| owed.from == from);
+        return;
+    }
+    // SAFETY: A dictionary libxpc hands over for the length of the call; a missing number reads as 0.
+    let number = |key: &std::ffi::CStr| unsafe { xpc_dictionary_get_uint64(message, key.as_ptr()) };
+    let (begun, done) = (number(BEGIN), number(DONE));
+    if begun != 0 {
+        let owed = Owed::keep(message, from, begun);
+        OWED.lock().unwrap_or_else(PoisonError::into_inner).push(owed);
+        return;
+    }
+    if done != 0 {
+        settle(|owed| owed.from == from && owed.id == done);
         return;
     }
     // SAFETY: A dictionary libxpc hands over for the length of the call.

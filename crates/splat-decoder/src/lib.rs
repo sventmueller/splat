@@ -239,6 +239,28 @@ fn tell_service(order: Order) {
     }
 }
 
+/// A request the service is told of for as long as this value lives, so that macOS runs it at the app's priority.
+struct Announced(u64);
+
+impl Announced {
+    fn begin() -> Announced {
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        let id = NEXT.fetch_add(1, Ordering::Relaxed);
+        if let Some(service) = lock(&SERVICE).as_ref() {
+            service.begin(id);
+        }
+        Announced(id)
+    }
+}
+
+impl Drop for Announced {
+    fn drop(&mut self) {
+        if let Some(service) = lock(&SERVICE).as_ref() {
+            service.done(self.0);
+        }
+    }
+}
+
 /// One socket to the service, which answers one request on it at a time.
 struct Helper {
     pid: i32,
@@ -407,7 +429,9 @@ fn answer_in(
             }
             overrun
         });
+        let announced = Announced::begin();
         let answer = helper.exchange(kind, fit, payload);
+        drop(announced);
         let _ = done.send(());
         let overrun = watch.join().ok().flatten();
         match answer {
