@@ -3,6 +3,8 @@
 
 use std::ops::Range;
 
+mod css;
+
 /// What a stretch of code is to its color.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum CodeToken {
@@ -14,6 +16,8 @@ pub enum CodeToken {
     Comment,
     /// A number literal.
     Number,
+    /// A selector of a style sheet: an element, class, id, pseudo-class or attribute it picks.
+    Selector,
 }
 
 struct Lang {
@@ -39,6 +43,8 @@ struct Lang {
     dates: bool,
     /// The quote of strings that know no escapes, as TOML's literal strings.
     literal_quote: Option<char>,
+    /// A style sheet, whose at-rules, selectors and properties `css` finds.
+    style_sheet: bool,
 }
 
 const fn lang(names: &'static [&'static str], keywords: &'static [&'static str]) -> Lang {
@@ -57,6 +63,7 @@ const fn lang(names: &'static [&'static str], keywords: &'static [&'static str])
         equals_keys: false,
         dates: false,
         literal_quote: None,
+        style_sheet: false,
     }
 }
 
@@ -622,14 +629,6 @@ const SWIFT_WORDS: &[&str] = &[
     "var",
     "while",
 ];
-const CSS_WORDS: &[&str] = &[
-    "!important",
-    "@media",
-    "@import",
-    "@font-face",
-    "@keyframes",
-    "@supports",
-];
 const JSON_WORDS: &[&str] = &["true", "false", "null"];
 const TOML_WORDS: &[&str] = &["true", "false", "inf", "nan"];
 const YAML_WORDS: &[&str] = &["true", "false", "null", "yes", "no", "on", "off"];
@@ -697,8 +696,8 @@ const LANGS: &[Lang] = &[
     lang(&["csharp", "cs", "c#"], CSHARP_WORDS),
     Lang {
         line_comments: &[],
-        quotes: &['"', '\''],
-        ..lang(&["css", "scss", "less"], CSS_WORDS)
+        style_sheet: true,
+        ..lang(&["css", "scss", "less"], &[])
     },
     Lang {
         quotes: &['"', '\'', '`'],
@@ -822,13 +821,16 @@ pub fn language_names() -> impl Iterator<Item = &'static str> {
     LANGS.iter().map(|lang| lang.names[0])
 }
 
-/// Keywords, strings, comments and numbers in `code`, as byte ranges in it, for the language named by a code block's
-/// info string; nothing for a language it does not know.
+/// Keywords, strings, comments, numbers and a style sheet's selectors in `code`, as byte ranges in it, for the language
+/// named by a code block's info string; nothing for a language it does not know.
 #[expect(clippy::too_many_lines, reason = "one tokenizer loop with a case per kind of token")]
 pub fn tokens(info: &str, code: &str) -> Vec<(Range<usize>, CodeToken)> {
     let Some(lang) = find(info) else {
         return vec![];
     };
+    if lang.style_sheet {
+        return css::tokens(code);
+    }
     let mut out = Vec::new();
     let line_end = |from: usize| code[from..].find('\n').map_or(code.len(), |i| from + i);
     let mut in_tag = false;

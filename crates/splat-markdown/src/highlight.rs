@@ -47,6 +47,7 @@ impl From<CodeToken> for Token {
             CodeToken::String => Token::String,
             CodeToken::Comment => Token::Comment,
             CodeToken::Number => Token::Number,
+            CodeToken::Selector => Token::Html,
         }
     }
 }
