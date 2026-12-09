@@ -43,7 +43,7 @@ unicode-width = "0.2"
 usvg = "0.47"
 
 [workspace.package]
-version = "1.0.19"
+version = "1.0.20"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 publish = false

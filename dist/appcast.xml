@@ -3,21 +3,16 @@
   <channel>
     <title>Splat</title>
     <item>
-      <title>Splat 1.0.19</title>
-      <pubDate>Wed, 09 Dec 2026 21:31:40 +0000</pubDate>
-      <sparkle:version>1.0.19</sparkle:version>
-      <sparkle:shortVersionString>1.0.19</sparkle:shortVersionString>
+      <title>Splat 1.0.20</title>
+      <pubDate>Wed, 09 Dec 2026 23:05:11 +0000</pubDate>
+      <sparkle:version>1.0.20</sparkle:version>
+      <sparkle:shortVersionString>1.0.20</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-      <description sparkle:format="markdown"><![CDATA[- **Editing in the preview.** Typing in a reference link such as `[Domain]` keeps the link, and typing in embedded HTML lands where the caret is. Return in a code block, an `<https://…>` link, a footnote or an indented list line keeps each side what it was, and deleting across a line break leaves no stray space.
-- **Tables.** Tab and Return move between cells without rewriting the table, so the file changes only where you type. A new row and a cell the source lacks are written like the rest of the table, and two tables with only a blank line between them show apart.
-- **Undo.** A command that changes nothing adds no undo step.
-- **Style sheets.** CSS, SCSS and Less are coloured in full, with at-rules, selectors and properties, and `//` comments in SCSS and Less.
-- **Pictures while the Mac is busy.** A large pasted picture shows even while builds keep the Mac busy, as decoding it runs at the app's priority.
-- **Git worktrees and submodules.** Change marks and the code host read their `.git` file as Git does.
-- **comrak 1.4.** Front matter may be empty, and its delimiter lines may end in spaces.
+      <description sparkle:format="markdown"><![CDATA[- **Footnotes while typing.** A footnote reference next to text such as `x^2[^1]: x` stays a footnote in the preview while you type, instead of showing as superscript until the document is opened again.
+- **Tables.** Tab and Return work in a table whose lower lines lack the indent or `>` of its first line, and the caret lands on its cell after Splat writes a row anew.
 
 Something wrong or missing? [Report it on GitHub](https://github.com/sventmueller/splat/issues/new/choose).]]></description>
-      <enclosure url="https://raw.githubusercontent.com/sventmueller/splat/main/dist/Splat-1.0.19.dmg" sparkle:edSignature="4z/+wAoxTEm4keQeDgtd1rvLOKD6vJEYV+2p9WU5DgqlvrQFq1k1N9tsHHCT7oeJNgzDRy/Bi/ahkLBNWXCmDQ==" length="14540162" type="application/octet-stream"/>
+      <enclosure url="https://raw.githubusercontent.com/sventmueller/splat/main/dist/Splat-1.0.20.dmg" sparkle:edSignature="wgy8OXKpiiP1zX+1eSzo0FnprJU7s/QCDpRci8LNIZEIWBwXNHNenKmta1Zh5XgNv4NSzieiIDHF7INAz0wQCA==" length="14542130" type="application/octet-stream"/>
     </item>
   </channel>
 </rss>
