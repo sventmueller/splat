@@ -31,8 +31,13 @@ struct Shows {
     paragraphs: Vec<(ParaKind, bool)>,
 }
 
-fn shows(markdown: &str, at_start: bool) -> Shows {
-    let doc = parse_as_part(markdown, at_start);
+/// `links` are the lines that define the links of the whole document, which the brackets of `markdown` read as in place.
+fn shows(markdown: &str, at_start: bool, links: &str) -> Shows {
+    let doc = if links.is_empty() || !markdown.contains('[') {
+        parse_as_part(markdown, at_start)
+    } else {
+        parse_as_part(&format!("{markdown}\n\n{links}"), at_start)
+    };
     let laid_out = layout(&doc, &NoImages, None);
     let mut chars = Vec::new();
     let mut paragraphs = Vec::new();
@@ -70,6 +75,33 @@ fn stretch(doc: &Doc, edit: &Range<Byte>) -> Option<Range<Byte>> {
     (end - start <= MAX_CHECKED).then_some(start..end)
 }
 
+/// The definitions among `links` whose label `old` or `new` may hold: a stretch is short, while the definitions of a
+/// document can run to many kilobytes.
+fn definitions_named(links: &str, old: &str, new: &str) -> String {
+    if links.is_empty() || !(old.contains('[') || new.contains('[')) {
+        return String::new();
+    }
+    // Labels match as comrak matches them, but for case folding beyond lower case.
+    let key = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
+    let (old, new) = (key(old), key(new));
+    let mut named = String::new();
+    let mut keep = false;
+    for line in links.split_inclusive('\n') {
+        // A line that does not start a definition holds the address or title of the one above.
+        if let Some(label) = line
+            .trim_start_matches([' ', '\t'])
+            .strip_prefix('[')
+            .and_then(|rest| rest.find("]:").map(|end| key(&rest[..end])))
+        {
+            keep = old.contains(&label) || new.contains(&label);
+        }
+        if keep {
+            named.push_str(line);
+        }
+    }
+    named
+}
+
 /// Whether `edit` of the text of `doc` shows what `expected` says.
 pub(super) fn shows_as_expected(doc: &Doc, edit: &Edit, expected: &Expected) -> bool {
     let Some(part) = stretch(doc, &edit.range) else {
@@ -77,14 +109,15 @@ pub(super) fn shows_as_expected(doc: &Doc, edit: &Edit, expected: &Expected) -> 
     };
     let text = doc.text();
     let at_start = part.start == Byte::default();
-    let old = shows(text.at(part.clone()), at_start);
     let new_text = format!(
         "{}{}{}",
         text.at(part.start..edit.range.start),
         edit.replacement,
         text.at(edit.range.end..part.end)
     );
-    let new = shows(&new_text, at_start);
+    let links = definitions_named(doc.facts().definitions_to_show_with(), text.at(part.clone()), &new_text);
+    let old = shows(text.at(part.clone()), at_start, &links);
+    let new = shows(&new_text, at_start, &links);
     if expected.same_paragraphs && old.paragraphs != new.paragraphs {
         return false;
     }
@@ -237,6 +270,26 @@ mod tests {
         assert!(
             !holds("x\n\nabc\n\ny\n", edit(3..6, ""), &expected("", Some(1), true)),
             "more went than the selection held"
+        );
+    }
+
+    #[test]
+    fn a_stretch_is_read_with_the_definitions_it_may_name() {
+        let links = "[a]: u\n[B c]: v\n  \"title\"\n\n[d]:\n  w\n\n";
+        assert_eq!(
+            definitions_named(links, "x [b C] y", "x [b Cq] y"),
+            "[B c]: v\n  \"title\"\n\n"
+        );
+        assert_eq!(
+            definitions_named(links, "x [b\n  C] y", "x"),
+            "[B c]: v\n  \"title\"\n\n",
+            "over two lines"
+        );
+        assert_eq!(definitions_named(links, "x", "[d] [A]"), "[a]: u\n[d]:\n  w\n\n");
+        assert_eq!(
+            definitions_named(links, "a d", "a d"),
+            "",
+            "without a bracket no label is read"
         );
     }
 

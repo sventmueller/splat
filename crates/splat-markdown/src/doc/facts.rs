@@ -241,6 +241,9 @@ pub struct TextFacts {
     pub may_define_links: bool,
     /// The lines that define links, for reading a part of the text with; `None` if there are too many.
     pub link_definitions: Option<Arc<str>>,
+    /// The lines that define links where `link_definitions` gives up on them for a label defined twice or a line that may
+    /// yet turn into a definition: enough to tell which brackets show as links, not to read a part as the whole does.
+    pub loose_link_definitions: Option<Arc<str>>,
     /// What `reference_expansions` says of the blocks.
     pub reference_expansions: usize,
 }
@@ -252,19 +255,35 @@ impl TextFacts {
         let counts = SyntaxCounts::of(text.as_bytes());
         let by_position = BlocksByPosition::new(&doc.blocks);
         let reference_expansions = reference_expansions(&doc.blocks, TextPart::whole(text));
+        let link_definitions = if counts.definitions > 0 {
+            link_definitions_of(&by_position, text)
+                .filter(|definitions| expansions_fit(reference_expansions, definitions, text.len()))
+        } else {
+            Some("".into())
+        };
+        let loose_link_definitions = link_definitions
+            .is_none()
+            .then(|| definition_lines(&by_position, TextPart::whole(text), false))
+            .flatten()
+            .filter(|definitions| definitions.len() <= MOST_LINK_DEFINITIONS)
+            .map(Into::into);
         TextFacts {
             counts,
             unclosed_formulas: unclosed_formulas(text),
             loose_comment: counts.comments > 0 && holds_loose_comment(&by_position, text),
             may_define_links: may_define_links(text),
-            link_definitions: if counts.definitions > 0 {
-                link_definitions_of(&by_position, text)
-                    .filter(|definitions| expansions_fit(reference_expansions, definitions, text.len()))
-            } else {
-                Some("".into())
-            },
+            link_definitions,
+            loose_link_definitions,
             reference_expansions,
         }
+    }
+
+    /// The lines that define links, to tell which brackets of a part of the text show as links.
+    pub fn definitions_to_show_with(&self) -> &str {
+        self.link_definitions
+            .as_deref()
+            .or(self.loose_link_definitions.as_deref())
+            .unwrap_or("")
     }
 }
 
@@ -409,6 +428,11 @@ fn opens_its_line(text: &str, at: Byte) -> bool {
 /// elsewhere: one inside a list needs its indent to stay, and a label over two lines cannot be told from text by looking at
 /// its line.
 pub(crate) fn link_definitions(blocks: &BlocksByPosition, part: TextPart) -> Option<String> {
+    definition_lines(blocks, part, true)
+}
+
+/// What `link_definitions` says if `strict`, or else the lines it finds, passing over what it would give up on.
+fn definition_lines(blocks: &BlocksByPosition, part: TextPart, strict: bool) -> Option<String> {
     let TextPart { text, start: offset } = part;
     let holds_definition = |line: Byte| {
         let rest = text.from(line);
@@ -431,7 +455,7 @@ pub(crate) fn link_definitions(blocks: &BlocksByPosition, part: TextPart) -> Opt
             Reading::Paragraph(start) => {
                 let line = line_start(text, at);
                 let head = text.at(line..at);
-                if offset + line.get() <= start && head[indent_len(head)..].starts_with('[') {
+                if strict && offset + line.get() <= start && head[indent_len(head)..].starts_with('[') {
                     return None;
                 }
                 continue;
@@ -439,7 +463,10 @@ pub(crate) fn link_definitions(blocks: &BlocksByPosition, part: TextPart) -> Opt
             Reading::LeftOut => {}
         }
         if !blocks.outside_of_containers(offset + at.get()) || !opens_its_line(text, at) {
-            return None;
+            if strict {
+                return None;
+            }
+            continue;
         }
         let start = line_start(text, at);
         let mut end = line_end(text, at);
@@ -722,5 +749,25 @@ mod tests {
     fn a_label_defined_twice_cannot_be_read_along() {
         assert!(facts("[r]: u\n\na\n\n[R]: v\n").link_definitions.is_none());
         assert!(facts("[r]: u\n\na\n\n[s]: v\n").link_definitions.is_some());
+    }
+
+    #[test]
+    fn which_brackets_show_as_links_is_told_also_where_a_part_cannot_be_read_along() {
+        for (text, loose) in [
+            ("[r]: u\n\na\n\n[R]: v\n", "[r]: u\n\n[R]: v\n\n"),
+            (
+                "[//]: # (a)\n[//]: # (b)\n\n[x]\n\n[x]: u\n",
+                "[//]: # (a)\n[//]: # (b)\n\n[x]: u\n\n",
+            ),
+            ("[Rust](r) for [metrics]:\n\n[metrics]:u\n", "[metrics]:u\n\n"),
+            ("- [a]: u\n\n[b]: v\n", "[b]: v\n\n"),
+        ] {
+            let facts = facts(text);
+            assert!(facts.link_definitions.is_none(), "{text:?}");
+            assert_eq!(facts.definitions_to_show_with(), loose, "{text:?}");
+        }
+        let facts = facts("[s]: v\n");
+        assert_eq!(facts.definitions_to_show_with(), "[s]: v\n\n");
+        assert_eq!(facts.loose_link_definitions, None);
     }
 }

@@ -56,6 +56,9 @@ fn deleting_a_little_removes_just_that() {
     assert_eq!(delete("[a]x(b)\n", "x"), "[a]\\(b)\n");
     assert_eq!(delete("x# a\n", "x"), "\\# a\n");
     assert_eq!(delete("**a b** c\n", "b"), "**a**  c\n");
+    assert_eq!(delete("* on the\n  `target` x\n", "e t"), "* on th`arget` x\n");
+    assert_eq!(delete("> on the\n> **target** x\n", "e t"), "> on th**arget** x\n");
+    assert_eq!(delete("* on the\n  target x\n", "e t"), "* on tharget x\n");
     assert_eq!(
         delete("vor\n**fett** und\n![x](y.png)text\nnach\n", "\u{FFFC}text"),
         "vor\n**fett** und\nnach\n",

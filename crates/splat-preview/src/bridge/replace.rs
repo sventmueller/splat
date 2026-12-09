@@ -8,6 +8,7 @@ use splat_markdown::text::{Byte, TextAt, changed, line_end, line_start, units};
 
 use super::escape::escape_typed;
 use super::{Bridge, compose, continuation_prefix, with_line_prefixes};
+use crate::layout::{Atom, RunMap};
 use crate::map::{Join, Shown, deletion_ranges, hidden_in_join, normalize};
 use crate::verify::{Expected, shows_as_expected, visible_chars};
 
@@ -37,7 +38,6 @@ impl Bridge<'_> {
     /// Replaces a preview range with typed or pasted text, in a way that shows just that, or `None` if there is none: the
     /// preview then goes back to what the source says.
     pub fn replace(&self, range: Range<Shown>, typed: &str) -> Option<Edit> {
-        let plain = self.plain_replace(range.clone(), typed, false, Join::AroundMarkup)?;
         let (first, last) = (self.index.para_at(range.start)?, self.index.para_at(range.end)?);
         let para = self.index.para(self.layout, first);
         let visible = range.end.get().saturating_sub(range.start.get()) < self.index.paras[first].len;
@@ -47,6 +47,10 @@ impl Bridge<'_> {
             same_paragraphs: first == last && !typed.contains('\n') && !para.runs.is_empty() && visible,
         };
         let holds = |edit: &Edit| shows_as_expected(self.doc, edit, &expected);
+        if self.inside_a_whole(range.start) || self.inside_a_whole(range.end) {
+            return self.replaced_in_a_whole(&range, typed).into_iter().find(holds);
+        }
+        let plain = self.plain_replace(range.clone(), typed, false, Join::AroundMarkup)?;
         if holds(&plain) {
             return Some(plain);
         }
@@ -64,8 +68,9 @@ impl Bridge<'_> {
         .into_iter()
         .flatten()
         .map(|(n, c)| self.edit_to(&n, c));
-        spaces_moved
+        self.keeping_reference(&plain)
             .into_iter()
+            .chain(spaces_moved)
             .chain(within_markup)
             .chain(all_escaped)
             .chain(one_stretch)
@@ -77,6 +82,186 @@ impl Bridge<'_> {
                 let selected = units(&range) > 1;
                 (first != last && selected).then_some(plain)
             })
+    }
+
+    /// Whether `p` lies inside text the preview shows for a stretch of the source as a whole, as that of embedded HTML,
+    /// where no place in the source answers to it.
+    fn inside_a_whole(&self, p: Shown) -> bool {
+        let Some(pi) = self.index.para_at(p) else {
+            return false;
+        };
+        self.index
+            .para(self.layout, pi)
+            .runs_at(self.index.paras[pi].start)
+            .any(|(at, run)| at.start < p && p < at.end && matches!(run.map, RunMap::Atom { atom: Atom::Text, .. }))
+    }
+
+    /// `range` replaced where one of its ends lies inside text shown for a stretch of the source as a whole, with `&` and `<`
+    /// written as HTML writes them, else as typed; empty where that text cannot be found in its source.
+    fn replaced_in_a_whole(&self, range: &Range<Shown>, typed: &str) -> Vec<Edit> {
+        let at = |p: Shown| {
+            if self.inside_a_whole(p) {
+                self.within_a_whole(p)
+            } else {
+                self.source_at(p)
+            }
+        };
+        let (Some(start), Some(end)) = (at(range.start), at(range.end)) else {
+            return Vec::new();
+        };
+        if end < start {
+            return Vec::new();
+        }
+        let escaped = typed.replace('&', "&amp;").replace('<', "&lt;");
+        let mut written = vec![escaped];
+        if written[0] != typed {
+            written.push(typed.to_string());
+        }
+        written
+            .into_iter()
+            .map(|w| {
+                let caret = start + w.len();
+                Edit {
+                    range: start..end,
+                    replacement: w,
+                    selection: caret..caret,
+                }
+            })
+            .collect()
+    }
+
+    /// Where in the source the place `p` inside text shown as a whole stands, found by reading that text along its
+    /// source, where a run of whitespace shows as one space or none and an entity as the character it names.
+    fn within_a_whole(&self, p: Shown) -> Option<Byte> {
+        let pi = self.index.para_at(p)?;
+        let (at, src, shown) = self
+            .index
+            .para(self.layout, pi)
+            .runs_at(self.index.paras[pi].start)
+            .find_map(|(at, run)| match &run.map {
+                RunMap::Atom { atom: Atom::Text, src } if at.start < p && p < at.end => {
+                    Some((at, src.clone(), run.text.as_str()))
+                }
+                _ => None,
+            })?;
+        let source = self.text.at(src.clone());
+        let want = p.get() - at.start.get();
+        let (mut seen, mut i) = (0, 0);
+        for c in shown.chars() {
+            if seen == want {
+                return Some(src.start + i);
+            }
+            let rest = &source[i..];
+            let blank = rest.len() - rest.trim_start_matches(|c: char| c.is_ascii_whitespace()).len();
+            if c == ' ' && blank > 0 {
+                i += blank;
+            } else {
+                i += blank;
+                let rest = &source[i..];
+                let entity = rest
+                    .strip_prefix('&')
+                    .and_then(|r| r.find(';').filter(|&n| n > 0 && n < 32))
+                    .filter(|&n| {
+                        rest[1..=n]
+                            .chars()
+                            .all(|c| c.is_ascii_alphanumeric() || c == '#' || c == ';')
+                    });
+                if rest.starts_with(c) && c != '&' {
+                    i += c.len_utf8();
+                } else if let Some(n) = entity {
+                    i += n + 2;
+                } else if rest.starts_with(c) {
+                    i += c.len_utf8();
+                } else {
+                    return None;
+                }
+            }
+            seen += c.len_utf16();
+        }
+        None
+    }
+
+    /// The label of a reference link written `[text]` or `[text][]`, whose text is also the label that finds its
+    /// definition.
+    pub(super) fn reference_label(&self, link: &Inline) -> Option<Range<Byte>> {
+        let (first, last) = (link.children().first()?, link.children().last()?);
+        let label = first.range().start..last.range().end;
+        (matches!(link.kind(), InlineKind::Link { .. })
+            && link.range().start + 1 == label.start
+            && matches!(self.text.at(label.end..link.range().end), "]" | "][]"))
+        .then_some(label)
+    }
+
+    /// `edit` inside the text of a reference link written `[text]` or `[text][]`: the link written in full,
+    /// `[new text][text]`, so that it still leads where it did.
+    pub(super) fn keeping_reference(&self, edit: &Edit) -> Option<Edit> {
+        let mut found = None;
+        walk_inlines(leaf_at(self.doc, edit.range.start)?.inlines(), &mut |i: &Inline| {
+            if let Some(label) = self.reference_label(i)
+                && label.start <= edit.range.start
+                && edit.range.end <= label.end
+            {
+                found = Some((label, i.range().end));
+            }
+        });
+        let (label, end) = found?;
+        Some(Edit {
+            range: edit.range.start..end,
+            replacement: format!(
+                "{}{}][{}]",
+                edit.replacement,
+                self.text.at(edit.range.end..label.end),
+                self.text.at(label)
+            ),
+            selection: edit.selection.clone(),
+        })
+    }
+
+    /// `edit` with the links it cuts through written so that what stands on either side still leads where they did.
+    pub(super) fn keeping_links(&self, edit: Edit, p: Shown) -> Edit {
+        self.keeping_reference(&edit)
+            .or_else(|| self.keeping_autolink(&edit, p))
+            .unwrap_or(edit)
+    }
+
+    /// Whether `link` is written `<address>`, whose text is its address.
+    pub(super) fn written_in_angles(&self, link: &Inline) -> bool {
+        let (range, content) = (link.range(), link.content_range());
+        matches!(link.kind(), InlineKind::Link { .. })
+            && self.text.at(range.clone()).starts_with('<')
+            && content.start == range.start + 1
+            && content.end + 1 == range.end
+    }
+
+    /// `edit` inside the text of a link written `<address>`, typed at preview offset `p`: each side written
+    /// `[text](address)`, as part of an address would lead elsewhere or read as a tag.
+    fn keeping_autolink(&self, edit: &Edit, p: Shown) -> Option<Edit> {
+        let mut found = None;
+        walk_inlines(leaf_at(self.doc, edit.range.start)?.inlines(), &mut |i: &Inline| {
+            if let InlineKind::Link { url, .. } = i.kind()
+                && self.written_in_angles(i)
+                && i.content_range().start < edit.range.start
+                && edit.range.end < i.content_range().end
+            {
+                found = Some((i.range(), i.content_range(), url.clone()));
+            }
+        });
+        let (link, content, url) = found?;
+        let destination = if url.contains(['(', ')', '\\']) {
+            format!("<{url}>")
+        } else {
+            url.to_string()
+        };
+        let left = self.escaped(p, self.text.at(content.start..edit.range.start), false)?;
+        let right = self.escaped(p, self.text.at(edit.range.end..content.end), false)?;
+        let before = format!("[{left}]({destination}){}", edit.replacement);
+        let start = link.start;
+        let shift = |at: Byte| start + before.len() - edit.replacement.len() + (at - edit.range.start);
+        Some(Edit {
+            range: link,
+            replacement: format!("{before}[{right}]({destination})"),
+            selection: shift(edit.selection.start)..shift(edit.selection.end),
+        })
     }
 
     /// `range` replaced as one stretch of the source, with the delimiters that close and reopen the spans its ends lie in.

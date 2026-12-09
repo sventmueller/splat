@@ -266,3 +266,116 @@ fn typed_punctuation_alone_at_the_start_of_a_paragraph_needs_no_backslash() {
     assert_eq!(edited("x\n", |b| b.replace(Shown::new(0)..Shown::new(0), ".")), ".x\n");
     assert_eq!(edited("x\n", |b| b.replace(Shown::new(0)..Shown::new(0), ")")), ")x\n");
 }
+
+#[test]
+fn typing_in_the_text_of_a_reference_link_keeps_it_leading_where_it_did() {
+    for (start, after, keys, written) in [
+        (
+            "The [Domain] enum.\n\n[Domain]: https://e.com\n",
+            "The Do",
+            "q",
+            "The [Doqmain][Domain] enum.",
+        ),
+        (
+            "The [Domain][] enum.\n\n[Domain]: https://e.com\n",
+            "The Do",
+            "q",
+            "The [Doqmain][Domain] enum.",
+        ),
+        (
+            "The [`Domain`] x\n\n[`Domain`]: https://e.com\n",
+            "The Domain",
+            "s",
+            "The [`Domains`][`Domain`] x",
+        ),
+        (
+            "[Do] x\n\n[d]: https://e.com\n[Do]: https://f.com\n",
+            "Do",
+            "g",
+            "[Dog][Do] x",
+        ),
+    ] {
+        let text = typed_after(start, after, keys);
+        assert!(text.starts_with(written), "{start:?} + {keys:?} -> {text:?}");
+        let d = parse(&text);
+        let mut urls = Vec::new();
+        splat_markdown::doc::walk_blocks(d.blocks(), &mut |b| {
+            splat_markdown::doc::walk_inlines(b.inlines(), &mut |i| {
+                if let splat_markdown::doc::InlineKind::Link { url, .. } = i.kind() {
+                    urls.push(url.to_string());
+                }
+            });
+        });
+        assert_eq!(urls.len(), 1, "{text:?}");
+    }
+    let deleted = edited("A [BitSlice region] b.\n\n[BitSlice region]: https://e.com\n", |b| {
+        b.replace(Shown::new(6)..Shown::new(11), "")
+    });
+    assert_eq!(
+        deleted,
+        "A [BitSregion][BitSlice region] b.\n\n[BitSlice region]: https://e.com\n"
+    );
+    assert_eq!(
+        typed_after("The [Domain](https://e.com) enum.\n", "The Do", "q"),
+        "The [Doqmain](https://e.com) enum.\n",
+        "an inline link is its own definition"
+    );
+}
+
+#[test]
+fn text_of_embedded_html_takes_what_is_typed_where_it_is_typed() {
+    let at = |text: &str, inside: &str| {
+        let shown = shown_of(text);
+        Shown::new(
+            shown[..shown.find(inside).unwrap() + inside.len()]
+                .encode_utf16()
+                .count(),
+        )
+    };
+    for (text, inside, typed, expected) in [
+        (
+            "<p>Licensed under <a href=\"L\">Apache License, Version\n2.0</a> or MIT.</p>\n",
+            "Lic",
+            "q",
+            "<p>Licqensed under <a href=\"L\">Apache License, Version\n2.0</a> or MIT.</p>\n",
+        ),
+        (
+            "<p>Licensed under <a href=\"L\">Apache License, Version\n2.0</a> or MIT.</p>\n",
+            "Version 2",
+            "q",
+            "<p>Licensed under <a href=\"L\">Apache License, Version\n2q.0</a> or MIT.</p>\n",
+        ),
+        (
+            "<p>\n  <a href=\"x\">\n    Website\n  </a>\n</p>\n",
+            "Web",
+            "q",
+            "<p>\n  <a href=\"x\">\n    Webqsite\n  </a>\n</p>\n",
+        ),
+        (
+            "<div align=\"center\">\n  <h1>bit-vec</h1>\n</div>\n",
+            "b",
+            "q",
+            "<div align=\"center\">\n  <h1>bqit-vec</h1>\n</div>\n",
+        ),
+        (
+            "<p>Tom &amp; Jerry</p>\n",
+            "Tom & J",
+            "<",
+            "<p>Tom &amp; J&lt;erry</p>\n",
+        ),
+    ] {
+        let p = at(text, inside);
+        assert_eq!(edited(text, |b| b.replace(p..p, typed)), expected, "{text:?}");
+    }
+    let text = "<p>Tom &amp; Jerry</p>\n";
+    let p = at(text, "Tom ");
+    assert_eq!(
+        edited(text, |b| b.replace(p..Shown::new(p.get() + 1), "")),
+        "<p>Tom  Jerry</p>\n",
+        "an entity goes as the character it names"
+    );
+    assert_eq!(
+        typed_after("<p><b>fett</b></p>\n", "fett", "q"),
+        "<p><b>fettq</b></p>\n"
+    );
+}

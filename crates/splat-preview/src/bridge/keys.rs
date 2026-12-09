@@ -9,7 +9,9 @@ use splat_markdown::commands::{Edit, LinePrefix, leaf_at, line_span};
 use splat_markdown::doc::{BlockKind, Inline, InlineKind, ListKind, block_path, inline_path, walk_inlines};
 use splat_markdown::markup::{Role, Tag, attribute_range, read_tag};
 use splat_markdown::table;
-use splat_markdown::text::{Byte, Direction, TextAt, line_end, line_start, lines_with_ends, shifted, signed, units};
+use splat_markdown::text::{
+    Byte, Direction, TextAt, continuation_of, line_end, line_start, lines_with_ends, shifted, signed, units,
+};
 
 use super::{Bridge, compose, continuation_prefix};
 
@@ -30,9 +32,9 @@ impl Bridge<'_> {
         if let ParaKind::TableCell { .. } = point.para_kind {
             return table::move_down(self.doc, at);
         }
-        let prefix = continuation_prefix(self.text, at);
+        let prefix = self.paragraph_prefix(at);
         if let ParaKind::Code { .. } = point.para_kind {
-            return Some(compose(self.text, &[], at, &format!("\n{prefix}")));
+            return Some(compose(self.text, &[], at, &format!("\n{}", self.code_line_prefix(at))));
         }
         let path = block_path(self.doc.blocks(), at);
         let para_empty = self.para_is_empty(p);
@@ -70,7 +72,8 @@ impl Bridge<'_> {
             let indent = self.text.at(line_begin..marker.start);
             let (at, close, open) = self.split_inlines(at);
             let insert = format!("{close}\n{indent}{new_marker}{task_box} {open}");
-            return Some(compose(self.text, &[], at, &insert).with_caret_before(open.len()));
+            let edit = compose(self.text, &[], at, &insert).with_caret_before(open.len());
+            return Some(self.keeping_links(edit, p));
         }
         let in_quote = path
             .iter()
@@ -92,7 +95,43 @@ impl Bridge<'_> {
         } else {
             format!("{close}\n\n{prefix}{open}")
         };
-        Some(compose(self.text, &[], at, &insert).with_caret_before(open.len()))
+        let edit = compose(self.text, &[], at, &insert).with_caret_before(open.len());
+        Some(self.keeping_links(edit, p))
+    }
+
+    /// What a paragraph behind the one at `at` starts with to stand in the same containers, read from the first line of
+    /// that one: a later line may be a lazy one whose text only looks like a marker.
+    fn paragraph_prefix(&self, at: Byte) -> String {
+        let path = block_path(self.doc.blocks(), at);
+        let Some(leaf) = path.last().filter(|b| b.is_leaf()) else {
+            return continuation_prefix(self.text, at);
+        };
+        let container = path.len().checked_sub(2).map(|i| path[i]);
+        if let Some(note) = container.filter(|b| matches!(b.kind, BlockKind::FootnoteDefinition { .. })) {
+            // Four spaces keep a paragraph in a note; the width of its label would start code there.
+            return continuation_of(self.text.at(line_start(self.text, note.range.start)..note.range.start)) + "    ";
+        }
+        continuation_of(self.text.at(line_start(self.text, leaf.range.start)..leaf.range.start))
+    }
+
+    /// What a new line of the code block at `at` starts with: the prefixes of the containers around the block and the
+    /// indent of the line at `at`; what follows that indent is code, though it may look like a quote or a list item.
+    fn code_line_prefix(&self, at: Byte) -> String {
+        let Some(block) = block_path(self.doc.blocks(), at)
+            .into_iter()
+            .rfind(|b| matches!(b.kind, BlockKind::CodeBlock { .. }))
+        else {
+            return continuation_prefix(self.text, at);
+        };
+        let containers = continuation_of(
+            self.text
+                .at(line_start(self.text, block.range.start)..block.range.start),
+        );
+        let line = self.text.at(line_start(self.text, at)..at);
+        let indent = line.strip_prefix(containers.as_str()).map_or("", |code| {
+            &code[..code.len() - code.trim_start_matches([' ', '\t']).len()]
+        });
+        containers + indent
     }
 
     fn para_is_empty(&self, p: Shown) -> bool {
@@ -139,13 +178,20 @@ impl Bridge<'_> {
                 continue;
             }
             let content = i.content_range();
+            // `keeping_autolink` writes both sides of it anew.
+            if self.written_in_angles(i) && content.start < at && at < content.end {
+                continue;
+            }
             if at <= content.start {
                 at = i.range().start;
             } else if at >= content.end {
                 at = i.range().end;
             } else {
                 open.insert_str(0, self.text.at(i.range().start..content.start));
-                close.push_str(self.text.at(content.end..i.range().end));
+                match self.reference_label(i) {
+                    Some(label) => close.push_str(&format!("][{}]", self.text.at(label))),
+                    None => close.push_str(self.text.at(content.end..i.range().end)),
+                }
             }
         }
         (at, close, open)
@@ -156,15 +202,17 @@ impl Bridge<'_> {
         let point = self.point(p)?;
         // Cells and headings are one line of source.
         if matches!(point.para_kind, ParaKind::TableCell { .. } | ParaKind::Heading(_)) {
-            return (!point.code).then(|| compose(self.text, &[], point.src, "<br>"));
+            return (!point.code).then(|| self.keeping_links(compose(self.text, &[], point.src, "<br>"), p));
         }
         let prefix = continuation_prefix(self.text, point.src);
-        let insert = if point.code {
+        let insert = if let ParaKind::Code { .. } = point.para_kind {
+            format!("\n{}", self.code_line_prefix(point.src))
+        } else if point.code {
             format!("\n{prefix}")
         } else {
             format!("\\\n{prefix}")
         };
-        Some(compose(self.text, &[], point.src, &insert))
+        Some(self.keeping_links(compose(self.text, &[], point.src, &insert), p))
     }
 
     /// Tab and Shift-Tab: next/previous table cell, or indent/outdent a list item.

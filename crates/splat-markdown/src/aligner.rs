@@ -143,7 +143,12 @@ impl<'t> Aligner<'t> {
         // Almost every character is ASCII and stands for itself, and only a reference or a backslash has to be looked
         // at before that holds.
         let first = *literal.as_bytes().first()?;
-        if first.is_ascii() && first != b'&' && first != b'\\' && self.source.as_bytes().get(self.at) == Some(&first) {
+        if first.is_ascii()
+            && first != b'&'
+            && first != b'\\'
+            && !(first == b'>' && self.in_line_prefix)
+            && self.source.as_bytes().get(self.at) == Some(&first)
+        {
             let step = Step {
                 at: self.at,
                 in_source: 1,
@@ -164,6 +169,10 @@ impl<'t> Aligner<'t> {
                     in_literal: c.len_utf8(),
                 });
             };
+            if c == '>' && found == '>' && self.marks_a_quote(rest, literal) {
+                self.at += 1;
+                continue;
+            }
             if found == c && !matches!(c, '&' | '\\') {
                 let len = c.len_utf8();
                 let step = Step {
@@ -206,6 +215,16 @@ impl<'t> Aligner<'t> {
                 }
             }
         }
+    }
+
+    /// Whether the `>` that `rest` starts with marks a quote, though the literal starts with one as well: a verbatim line
+    /// holds all of its source line but the prefix, so a source line longer than the literal's still has some of that.
+    fn marks_a_quote(&self, rest: &str, literal: &str) -> bool {
+        let line = |s: &str| s.find(['\n', '\r']).unwrap_or(s.len());
+        self.in_line_prefix
+            && self.gaps == Gaps::LinePrefixes
+            && self.spelling == Spelling::Verbatim
+            && line(rest) > line(literal)
     }
 }
 
@@ -392,6 +411,22 @@ mod tests {
                 LinePrefixes,
                 Some(vec![(0, 1), (1, 1), (4, 1)]),
                 "an item",
+            ),
+            (
+                "> a\n>b",
+                "> > a\n>>b",
+                Verbatim,
+                LinePrefixes,
+                Some(vec![(2, 1), (3, 1), (4, 1), (5, 1), (7, 1), (8, 1)]),
+                "a quote around lines that start with a `>`",
+            ),
+            (
+                "> a\nb",
+                "> a\nb",
+                Verbatim,
+                LinePrefixes,
+                Some(vec![(0, 1), (1, 1), (2, 1), (3, 1), (4, 1)]),
+                "a line that starts with a `>` outside of a quote",
             ),
             (
                 "a\nb",

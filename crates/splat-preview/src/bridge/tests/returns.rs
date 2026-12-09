@@ -35,6 +35,18 @@ fn return_in_a_code_block_adds_a_line_to_it() {
         edited("> ```\n> ab\n> ```\n", |b| b.newline(Shown::new(1))),
         "> ```\n> a\n> b\n> ```\n"
     );
+    for (text, split) in [
+        ("```\n> ab\n```\n", "```\n> a\nb\n```\n"),
+        ("```\n- ab\n```\n", "```\n- a\nb\n```\n"),
+        ("```\n    > ab\n```\n", "```\n    > a\n    b\n```\n"),
+        ("- x\n\n  ```\n  > ab\n  ```\n", "- x\n\n  ```\n  > a\n  b\n  ```\n"),
+        ("> ```\n> > ab\n> ```\n", "> ```\n> > a\n> b\n> ```\n"),
+    ] {
+        let shown = shown_of(text);
+        let p = Shown::new(shown[..shown.find("ab").unwrap() + 1].encode_utf16().count());
+        assert_eq!(edited(text, |b| b.newline(p)), split, "{text:?}");
+        assert_eq!(edited(text, |b| b.line_break(p)), split, "{text:?}");
+    }
 }
 
 #[test]
@@ -191,4 +203,106 @@ fn return_inside_bold_in_a_list_leaves_the_caret_before_the_new_markers() {
         with_caret("- **ab**\n", |b| b.newline(Shown::new(3))),
         "- **a**\n- |**b**\n"
     );
+}
+
+#[test]
+fn return_in_the_text_of_a_reference_link_leaves_two_links_to_its_definition() {
+    let at = |t: &str, behind: &str| {
+        let shown = shown_of(t);
+        Shown::new(
+            shown[..shown.find(behind).unwrap() + behind.len()]
+                .encode_utf16()
+                .count(),
+        )
+    };
+    for (text, behind, split) in [
+        (
+            "The [Domain] enum.\n\n[Domain]: https://e.com\n",
+            "The Dom",
+            "The [Dom][Domain]\n\n[ain][Domain] enum.",
+        ),
+        (
+            "- The [Domain][] enum.\n\n[Domain]: https://e.com\n",
+            "The Dom",
+            "- The [Dom][Domain]\n- [ain][Domain] enum.",
+        ),
+        (
+            "The [Dom*ai*n] x\n\n[Dom*ai*n]: https://e.com\n",
+            "The Doma",
+            "The [Dom*a*][Dom*ai*n]\n\n[*i*n][Dom*ai*n] x",
+        ),
+    ] {
+        let out = edited(text, |b| b.newline(at(text, behind)));
+        assert!(out.starts_with(split), "{text:?} -> {out:?}");
+    }
+}
+
+#[test]
+fn return_in_an_address_written_in_angles_leaves_two_links_to_it() {
+    let at = |t: &str, behind: &str| {
+        let shown = shown_of(t);
+        Shown::new(
+            shown[..shown.find(behind).unwrap() + behind.len()]
+                .encode_utf16()
+                .count(),
+        )
+    };
+    for (text, behind, split) in [
+        (
+            "Fixed <https://e.com/rust> today\n",
+            "e.com/ru",
+            "Fixed [https://e.com/ru](https://e.com/rust)\n\n[st](https://e.com/rust) today\n",
+        ),
+        (
+            "K. Kosako <kk@gmail.com>\n",
+            "kk@gm",
+            "K. Kosako [kk@gm](mailto:kk@gmail.com)\n\n[ail.com](mailto:kk@gmail.com)\n",
+        ),
+        (
+            "- **see <https://e.com/a_(b)>**\n",
+            "e.com/a",
+            "- **see [https://e.com/a](<https://e.com/a_(b)>)**\n- **[\\_(b)](<https://e.com/a_(b)>)**\n",
+        ),
+    ] {
+        assert_eq!(edited(text, |b| b.newline(at(text, behind))), split, "{text:?}");
+    }
+    let text = "a <https://e.com/rust> b\n";
+    assert_eq!(
+        edited(text, |b| b.line_break(at(text, "e.com/ru"))),
+        "a [https://e.com/ru](https://e.com/rust)\\\n[st](https://e.com/rust) b\n"
+    );
+    let edit = edit_of(text, |b| b.newline(at(text, "e.com/ru"))).unwrap();
+    let caret = edit.range.start + edit.replacement.find("[st]").unwrap();
+    assert_eq!(
+        edit.selection,
+        caret..caret,
+        "the caret stands in front of the second link"
+    );
+}
+
+#[test]
+fn return_keeps_the_new_paragraph_in_the_containers_of_the_first_line() {
+    let at = |t: &str, behind: &str| {
+        let shown = shown_of(t);
+        Shown::new(
+            shown[..shown.find(behind).unwrap() + behind.len()]
+                .encode_utf16()
+                .count(),
+        )
+    };
+    for (text, behind, split) in [
+        (
+            "Text[^r]\n\n[^r]: And then management went\n",
+            "management w",
+            "Text[^r]\n\n[^r]: And then management w\n\n    ent\n",
+        ),
+        (
+            "0.3.0:\n    * Implement `TrieKey` now\n",
+            "Tr",
+            "0.3.0:\n    * Implement `Tr`\n\n`ieKey` now\n",
+        ),
+        ("> a\nlazy text\n", "la", "> a\nla\n>\n> zy text\n"),
+    ] {
+        assert_eq!(edited(text, |b| b.newline(at(text, behind))), split, "{text:?}");
+    }
 }

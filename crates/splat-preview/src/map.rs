@@ -138,11 +138,13 @@ fn text_start(run: &Run) -> Option<Byte> {
     }
 }
 
-/// The start of `next` if only a line's prefix, its quote marks and indentation, lies between `from` and it.
+/// The end of a line's prefix, its quote marks and indentation, that starts at `from` in front of `next`; the markup that
+/// opens `next` there stays.
 fn behind_line_prefix(text: &str, next: Option<&Run>, from: Byte) -> Option<Byte> {
     let start = text_start(next?)?;
     let between = text.get(from.get()..start.get())?;
-    is_quote_prefix(between).then_some(start)
+    let prefix = between.len() - between.trim_start_matches([' ', '\t', '>']).len();
+    (prefix > 0).then(|| from + prefix)
 }
 
 /// Source position of the start of a paragraph's content.
