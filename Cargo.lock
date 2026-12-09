@@ -1064,7 +1064,7 @@ checksum = "3244542535d5de959d90ec55d1b5ff0fd2bb7b1310223907d5f11932847f7b59"
 
 [[package]]
 name = "splat-app"
-version = "1.0.18"
+version = "1.0.19"
 dependencies = [
  "block2",
  "dispatch2",
@@ -1095,7 +1095,7 @@ dependencies = [
 
 [[package]]
 name = "splat-decoder"
-version = "1.0.18"
+version = "1.0.19"
 dependencies = [
  "block2",
  "fast_image_resize",
@@ -1111,7 +1111,7 @@ dependencies = [
 
 [[package]]
 name = "splat-editor-state"
-version = "1.0.18"
+version = "1.0.19"
 dependencies = [
  "splat-file-state",
  "splat-git",
@@ -1124,11 +1124,11 @@ dependencies = [
 
 [[package]]
 name = "splat-file-state"
-version = "1.0.18"
+version = "1.0.19"
 
 [[package]]
 name = "splat-git"
-version = "1.0.18"
+version = "1.0.19"
 dependencies = [
  "miniz_oxide 0.9.1",
  "unicode-normalization",
@@ -1136,11 +1136,11 @@ dependencies = [
 
 [[package]]
 name = "splat-i18n"
-version = "1.0.18"
+version = "1.0.19"
 
 [[package]]
 name = "splat-import"
-version = "1.0.18"
+version = "1.0.19"
 dependencies = [
  "emojis",
  "encoding_rs",
@@ -1152,7 +1152,7 @@ dependencies = [
 
 [[package]]
 name = "splat-markdown"
-version = "1.0.18"
+version = "1.0.19"
 dependencies = [
  "caseless",
  "comrak",
@@ -1166,7 +1166,7 @@ dependencies = [
 
 [[package]]
 name = "splat-notes"
-version = "1.0.18"
+version = "1.0.19"
 dependencies = [
  "caseless",
  "splat-git",
@@ -1176,14 +1176,14 @@ dependencies = [
 
 [[package]]
 name = "splat-ooxml"
-version = "1.0.18"
+version = "1.0.19"
 dependencies = [
  "miniz_oxide 0.9.1",
 ]
 
 [[package]]
 name = "splat-preview"
-version = "1.0.18"
+version = "1.0.19"
 dependencies = [
  "splat-i18n",
  "splat-markdown",
@@ -1191,7 +1191,7 @@ dependencies = [
 
 [[package]]
 name = "splat-render"
-version = "1.0.18"
+version = "1.0.19"
 dependencies = [
  "block2",
  "dispatch2",
@@ -1210,7 +1210,7 @@ dependencies = [
 
 [[package]]
 name = "splat-testkit"
-version = "1.0.18"
+version = "1.0.19"
 dependencies = [
  "miniz_oxide 0.9.1",
  "proc-macro2",
@@ -1477,7 +1477,7 @@ checksum = "9440ea3e5aeabb0ac63af70daf835274065238cdd0cec83418f417eae38bacee"
 
 [[package]]
 name = "xtask"
-version = "1.0.18"
+version = "1.0.19"
 
 [[package]]
 name = "yoke"

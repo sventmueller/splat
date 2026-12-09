@@ -3,17 +3,21 @@
   <channel>
     <title>Splat</title>
     <item>
-      <title>Splat 1.0.18</title>
-      <pubDate>Thu, 26 Nov 2026 10:05:49 +0000</pubDate>
-      <sparkle:version>1.0.18</sparkle:version>
-      <sparkle:shortVersionString>1.0.18</sparkle:shortVersionString>
+      <title>Splat 1.0.19</title>
+      <pubDate>Wed, 09 Dec 2026 21:31:40 +0000</pubDate>
+      <sparkle:version>1.0.19</sparkle:version>
+      <sparkle:shortVersionString>1.0.19</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-      <description sparkle:format="markdown"><![CDATA[- **comrak 1.2.0.** Splat reads Markdown with comrak 1.2.0 and its fixes for the security advisory GHSA-7f8r-4rh5-vr5h: a document built to stall Splat with failing autolinks, long runs of `~~` or `==`, long `>` runs with alerts or chained attribute blocks no longer keeps it busy for minutes. A document with more than 500,000 empty table cells shows its tables as text.
-- **Formulas with backticks.** A formula with a backtick in it, imported from Word or another format, stays a formula instead of turning into code.
-- **Pictures in bold or italic text** keep both in the Word export.
+      <description sparkle:format="markdown"><![CDATA[- **Editing in the preview.** Typing in a reference link such as `[Domain]` keeps the link, and typing in embedded HTML lands where the caret is. Return in a code block, an `<https://…>` link, a footnote or an indented list line keeps each side what it was, and deleting across a line break leaves no stray space.
+- **Tables.** Tab and Return move between cells without rewriting the table, so the file changes only where you type. A new row and a cell the source lacks are written like the rest of the table, and two tables with only a blank line between them show apart.
+- **Undo.** A command that changes nothing adds no undo step.
+- **Style sheets.** CSS, SCSS and Less are coloured in full, with at-rules, selectors and properties, and `//` comments in SCSS and Less.
+- **Pictures while the Mac is busy.** A large pasted picture shows even while builds keep the Mac busy, as decoding it runs at the app's priority.
+- **Git worktrees and submodules.** Change marks and the code host read their `.git` file as Git does.
+- **comrak 1.4.** Front matter may be empty, and its delimiter lines may end in spaces.
 
 Something wrong or missing? [Report it on GitHub](https://github.com/sventmueller/splat/issues/new/choose).]]></description>
-      <enclosure url="https://raw.githubusercontent.com/sventmueller/splat/main/dist/Splat-1.0.18.dmg" sparkle:edSignature="PAinsEr2ekFVm/KleUyD1dQxHMeUC8btlgdH7mvQdVY5Q6rrAX48gzobvj1eja5enXOnoGe3kp95aJCcGfFnAg==" length="14399338" type="application/octet-stream"/>
+      <enclosure url="https://raw.githubusercontent.com/sventmueller/splat/main/dist/Splat-1.0.19.dmg" sparkle:edSignature="4z/+wAoxTEm4keQeDgtd1rvLOKD6vJEYV+2p9WU5DgqlvrQFq1k1N9tsHHCT7oeJNgzDRy/Bi/ahkLBNWXCmDQ==" length="14540162" type="application/octet-stream"/>
     </item>
   </channel>
 </rss>
