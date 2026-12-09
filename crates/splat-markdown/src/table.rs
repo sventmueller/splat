@@ -286,7 +286,12 @@ fn move_to(table: &Table, text: &str, at: Byte, from: Cell, target: Cell, select
         start = start + l.len() + 1;
     }
     let line_of = |row: usize| if row == 0 { 0 } else { row + 1 };
-    let body_start = |l: &Range<Byte>| (l.start + table.prefix.len()).min(l.end);
+    let following = continuation_of(&table.prefix);
+    // A row may stand lazily behind a quote's mark or with less indent than the first line of the table.
+    let body_start = |l: &Range<Byte>| {
+        let line = text.at(l.clone());
+        l.start + common_len(line, &table.prefix).max(common_len(line, &following))
+    };
     let body = |i: usize| text.at(body_start(&lines[i])..lines[i].end);
     let piped = body(0).starts_with('|');
     let mut bodies = std::collections::BTreeMap::new();
@@ -301,7 +306,10 @@ fn move_to(table: &Table, text: &str, at: Byte, from: Cell, target: Cell, select
     let (target_line, mut caret) = if target.row < table.cells.len() {
         let i = line_of(target.row);
         lines.get(i)?;
-        let removed = bodies.get(&i).map_or(0, |b: &String| body(i).len() - b.len());
+        let removed = bodies.get(&i).map_or(0, |_: &String| {
+            let b = body(i);
+            b.strip_prefix('|').map_or(0, |rest| b.len() - rest.trim_start().len())
+        });
         let have = written_cells(bodies.get(&i).map_or(body(i), |b| b.as_str()));
         match table.cells[target.row].get(target.col).filter(|_| target.col < have) {
             Some(cell) if bodies.is_empty() => {
@@ -412,6 +420,14 @@ fn shaped_like(header: &str) -> (String, usize) {
         .collect();
     let pos = row.find(|c| c != '|').map_or(row.len(), |k| (k + 1).min(row.len()));
     (row, pos)
+}
+
+/// How many bytes `a` and `b` share at their start, in whole characters.
+fn common_len(a: &str, b: &str) -> usize {
+    a.char_indices()
+        .zip(b.chars())
+        .find(|((_, x), y)| x != y)
+        .map_or(a.len().min(b.len()), |((i, _), _)| i)
 }
 
 /// Whether `s` ends in a pipe that is not escaped.
@@ -743,6 +759,52 @@ mod tests {
         assert_eq!(out, "a | b | c\n-|-|-\nx | \n");
         let d = parse(&out);
         assert_eq!(d.blocks.len(), 1, "still one table");
+    }
+
+    #[test]
+    fn rows_written_without_the_indent_of_the_first_are_read_from_their_own_start() {
+        for t in [
+            " a| |\n-|-\n\"`\n😀",
+            "  a | b\n  --|--\n| x | y |\nää\n",
+            "> | a | b |\n> |---|---|\n| 1 | 2 |\nü\n",
+        ] {
+            let d = parse(t);
+            for at in (0..=t.len()).filter(|&i| t.is_char_boundary(i)) {
+                for e in [
+                    navigate(&d, Byte::new(at), Direction::Forward),
+                    navigate(&d, Byte::new(at), Direction::Backward),
+                    move_down(&d, Byte::new(at)),
+                ]
+                .into_iter()
+                .flatten()
+                {
+                    let out = apply(t, &e);
+                    assert!(out.is_char_boundary(e.selection.end.get()), "{t:?} at {at}");
+                    assert!(e.selection.start <= e.selection.end, "{t:?} at {at}");
+                }
+            }
+        }
+        let t = "  a | b\n  -|-\n| x | y |\n";
+        let e = navigate(&parse(t), Byte::new(t.find('x').unwrap()), Direction::Forward).unwrap();
+        let out = apply(t, &e);
+        assert_eq!(
+            out, "  a | b\n  -|-\nx | y\n",
+            "the row left is written like the header"
+        );
+        assert_eq!(out.at(e.selection.clone()), "y");
+    }
+
+    #[test]
+    fn the_caret_lands_on_its_cell_in_a_row_written_anew() {
+        let t = "a | b\n-|-\n| x | y |\n";
+        let e = navigate(&parse(t), Byte::new(t.find('x').unwrap()), Direction::Forward).unwrap();
+        let out = apply(t, &e);
+        assert_eq!(out, "a | b\n-|-\nx | y\n");
+        assert_eq!(out.at(e.selection.clone()), "y");
+        let e = navigate(&parse(t), Byte::new(t.find('y').unwrap()), Direction::Backward).unwrap();
+        let out = apply(t, &e);
+        assert_eq!(out, "a | b\n-|-\nx | y\n");
+        assert_eq!(out.at(e.selection.clone()), "x");
     }
 
     #[test]
