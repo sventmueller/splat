@@ -1,3 +1,7 @@
-- **comrak 1.2.0.** Splat reads Markdown with comrak 1.2.0 and its fixes for the security advisory GHSA-7f8r-4rh5-vr5h: a document built to stall Splat with failing autolinks, long runs of `~~` or `==`, long `>` runs with alerts or chained attribute blocks no longer keeps it busy for minutes. A document with more than 500,000 empty table cells shows its tables as text.
-- **Formulas with backticks.** A formula with a backtick in it, imported from Word or another format, stays a formula instead of turning into code.
-- **Pictures in bold or italic text** keep both in the Word export.
+- **Editing in the preview.** Typing in a reference link such as `[Domain]` keeps the link, and typing in embedded HTML lands where the caret is. Return in a code block, an `<https://…>` link, a footnote or an indented list line keeps each side what it was, and deleting across a line break leaves no stray space.
+- **Tables.** Tab and Return move between cells without rewriting the table, so the file changes only where you type. A new row and a cell the source lacks are written like the rest of the table, and two tables with only a blank line between them show apart.
+- **Undo.** A command that changes nothing adds no undo step.
+- **Style sheets.** CSS, SCSS and Less are coloured in full, with at-rules, selectors and properties, and `//` comments in SCSS and Less.
+- **Pictures while the Mac is busy.** A large pasted picture shows even while builds keep the Mac busy, as decoding it runs at the app's priority.
+- **Git worktrees and submodules.** Change marks and the code host read their `.git` file as Git does.
+- **comrak 1.4.** Front matter may be empty, and its delimiter lines may end in spaces.
