@@ -155,9 +155,9 @@ fn holds_link_bracket(text: &str) -> bool {
         .any(|(i, _)| footnote_label(&text[i..]).is_none())
 }
 
-/// What makes comrak read the footnotes of `text` as the whole document does: a stand-in definition for each label only
-/// referred to there, and a reference to each label defined there, as comrak drops a definition nothing refers to. `None`
-/// when there are too many to be worth parsing.
+/// What makes comrak read the footnotes of `text` as the whole document does: a stand-in definition for each label, and a
+/// reference to each label defined there, as comrak drops a definition nothing refers to. `None` when there are too many to
+/// be worth parsing.
 fn stand_ins(text: &str) -> Option<StandIns> {
     let defined: HashSet<String> = text
         .match_indices("]:")
@@ -177,11 +177,11 @@ fn stand_ins(text: &str) -> Option<StandIns> {
                 stand_ins.references.push_str(" [^");
                 stand_ins.references.push_str(label);
                 stand_ins.references.push(']');
-            } else {
-                stand_ins.definitions.push_str("\n\n[^");
-                stand_ins.definitions.push_str(label);
-                stand_ins.definitions.push_str("]: x\n");
             }
+            // A `[^label]:` inside a line defines nothing, and behind a real one comrak ignores this second definition.
+            stand_ins.definitions.push_str("\n\n[^");
+            stand_ins.definitions.push_str(label);
+            stand_ins.definitions.push_str("]: x\n");
         }
     }
     Some(stand_ins)
@@ -960,6 +960,14 @@ mod tests {
     }
 
     #[test]
+    fn a_label_with_a_colon_inside_a_line_still_refers_to_the_definition_elsewhere() {
+        let old = "[^1]: Note\n\nEins\n\nZwei\n\nDrei\n\nx^2\n\nVier\n";
+        let new = "[^1]: Note\n\nEins\n\nZwei\n\nDrei\n\nx^2[^1]: x\n\nVier\n";
+        let parsed = reparsed(old, new);
+        assert_eq!(parsed.doc.blocks, parse(new).blocks);
+    }
+
+    #[test]
     fn a_change_starts_and_ends_at_whole_letters() {
         assert_eq!(
             changed("x é y", "x è y"),
@@ -1183,8 +1191,11 @@ mod tests {
         );
         assert_eq!(
             both("[^a] [^c]\n\n[^b]: y\n\n[^C]: z\n"),
-            Some((" [^c] [^b]".to_string(), "\n\n[^a]: x\n".to_string())),
-            "a label defined in the text is referred to, compared by case folding"
+            Some((
+                " [^c] [^b]".to_string(),
+                "\n\n[^a]: x\n\n\n[^c]: x\n\n\n[^b]: x\n".to_string()
+            )),
+            "a label defined in the text is referred to, compared by case folding, and defined again"
         );
         assert!(stand_ins("[a] [^] x").is_some_and(|s| s.is_empty()));
         let labels = |n: usize| (0..n).map(|i| format!("[^{i}]")).collect::<String>();
