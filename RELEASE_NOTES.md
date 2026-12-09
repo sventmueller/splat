@@ -1,7 +1,2 @@
-- **Editing in the preview.** Typing in a reference link such as `[Domain]` keeps the link, and typing in embedded HTML lands where the caret is. Return in a code block, an `<https://…>` link, a footnote or an indented list line keeps each side what it was, and deleting across a line break leaves no stray space.
-- **Tables.** Tab and Return move between cells without rewriting the table, so the file changes only where you type. A new row and a cell the source lacks are written like the rest of the table, and two tables with only a blank line between them show apart.
-- **Undo.** A command that changes nothing adds no undo step.
-- **Style sheets.** CSS, SCSS and Less are coloured in full, with at-rules, selectors and properties, and `//` comments in SCSS and Less.
-- **Pictures while the Mac is busy.** A large pasted picture shows even while builds keep the Mac busy, as decoding it runs at the app's priority.
-- **Git worktrees and submodules.** Change marks and the code host read their `.git` file as Git does.
-- **comrak 1.4.** Front matter may be empty, and its delimiter lines may end in spaces.
+- **Footnotes while typing.** A footnote reference next to text such as `x^2[^1]: x` stays a footnote in the preview while you type, instead of showing as superscript until the document is opened again.
+- **Tables.** Tab and Return work in a table whose lower lines lack the indent or `>` of its first line, and the caret lands on its cell after Splat writes a row anew.
