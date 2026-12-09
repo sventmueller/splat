@@ -549,7 +549,7 @@ Some changes are processed in full, at around 300 ms per keystroke at 10 MB: tho
 - **Change marks** read repositories with SHA-1 objects and plain or packed refs; one with SHA-256 or reftable shows none. A file under a Git filter such as LFS is compared with what the filter stored.
 - **Word import** leaves text in headers, footers and comments behind, and pictures as `.emz` or SVG keep only their alternative text.
 - **Paste as Markdown** reads RTF as Western text, and takes headings there only from font sizes. Most programs offer HTML as well, which it prefers.
-- **By design:** no line numbers, no settings window, no Help Book, not in the App Store.
+- **By design:** no settings window, no Help Book, not in the App Store.
 - **Tested less on Intel.** The window self-tests run on Apple Silicon only; on Intel, CI runs `cargo test`.
 
 ## Troubleshooting

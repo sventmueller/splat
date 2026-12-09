@@ -548,7 +548,7 @@ Niektóre zmiany są przetwarzane w całości, przy około 300 ms na naciśnięc
 - **Znaczniki zmian** czytają repozytoria z obiektami SHA-1 i zwykłymi lub spakowanymi referencjami; repozytorium z SHA-256 lub reftable nie pokazuje żadnych. Plik objęty filtrem Git, takim jak LFS, jest porównywany z tym, co zapisał filtr.
 - **Import z Worda** pomija tekst w nagłówkach, stopkach i komentarzach, a obrazy `.emz` lub SVG zachowują tylko tekst alternatywny.
 - **Wklej jako Markdown** czyta RTF jako tekst zachodni, a nagłówki bierze w nim tylko z rozmiarów czcionki. Większość programów oferuje też HTML, który jest preferowany.
-- **Z założenia:** bez numerów wierszy, bez okna ustawień, bez Help Book, nie w App Store.
+- **Z założenia:** bez okna ustawień, bez Help Book, nie w App Store.
 - **Mniej testów na Intelu.** Samotesty okna działają tylko na Apple Silicon; na Intelu CI uruchamia `cargo test`.
 
 ## Rozwiązywanie problemów

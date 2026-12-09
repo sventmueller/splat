@@ -548,7 +548,7 @@ Algumas alterações são processadas por inteiro, com cerca de 300 ms por tecla
 - **As marcas de alteração** leem repositórios com objetos SHA-1 e refs simples ou compactadas; um com SHA-256 ou reftable não mostra nenhuma. Um arquivo sob um filtro do Git como o LFS é comparado com o que o filtro armazenou.
 - **A importação do Word** não traz o texto em cabeçalhos, rodapés e comentários, e imagens em `.emz` ou SVG mantêm apenas o texto alternativo.
 - **Colar como Markdown** lê RTF como texto ocidental e, nele, só obtém títulos a partir de tamanhos de fonte. A maioria dos programas também oferece HTML, que tem preferência.
-- **Por escolha de projeto:** sem números de linha, sem janela de ajustes, sem Help Book, fora da App Store.
+- **Por escolha de projeto:** sem janela de ajustes, sem Help Book, fora da App Store.
 - **Menos testado no Intel.** Os autotestes de janela rodam apenas em Apple Silicon; no Intel, o CI executa `cargo test`.
 
 ## Solução de problemas

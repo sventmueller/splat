@@ -548,7 +548,7 @@ Certaines modifications sont traitées en entier, à environ 300 ms par frappe p
 - **Les marques de modification** lisent les dépôts avec des objets SHA-1 et des refs simples ou compactées ; un dépôt en SHA-256 ou reftable n’en affiche aucune. Un fichier soumis à un filtre Git comme LFS est comparé à ce que le filtre a stocké.
 - **L’import Word** ne reprend pas le texte des en-têtes, des pieds de page et des commentaires, et les images en `.emz` ou SVG ne conservent que leur texte alternatif.
 - **Coller au format Markdown** lit le RTF comme du texte occidental et n’y prend les titres que d’après les tailles de police. La plupart des programmes proposent aussi du HTML, que la commande préfère.
-- **Par conception :** pas de numéros de ligne, pas de fenêtre de réglages, pas de Help Book, pas dans l’App Store.
+- **Par conception :** pas de fenêtre de réglages, pas de Help Book, pas dans l’App Store.
 - **Moins testé sur Intel.** Les autotests de fenêtre ne tournent que sur Apple Silicon ; sur Intel, la CI exécute `cargo test`.
 
 ## Dépannage

@@ -548,7 +548,7 @@ Néhány módosítást teljes egészében feldolgoz, 10 MB-nál nagyjából 300 
 - A **változásjelölések** SHA-1 objektumokat és egyszerű vagy csomagolt refeket használó tárolókat olvasnak; az SHA-256-ot vagy reftable-t használó tároló nem mutat jelölést. Egy Git-szűrő, például az LFS alatt álló fájlt azzal veti össze a Splat, amit a szűrő eltárolt.
 - A **Word-importálás** kihagyja a fejlécek, a láblécek és a megjegyzések szövegét, a képekből pedig `.emz` vagy SVG formátum esetén csak az alternatív szöveg marad meg.
 - A **Beillesztés Markdownként** az RTF-et nyugati szövegként olvassa, és ott a címsorokat csak a betűméretekből állapítja meg. A legtöbb program HTML-t is kínál, és a parancs azt részesíti előnyben.
-- **Szándékosan:** nincsenek sorszámok, nincs beállítási ablak, nincs Súgókönyv, és nincs az App Store-ban.
+- **Szándékosan:** nincs beállítási ablak, nincs Súgókönyv, és nincs az App Store-ban.
 - **Intelen kevésbé tesztelt.** Az ablakos önellenőrzések csak Apple Silicone futnak; Intelen a CI a `cargo test` parancsot futtatja.
 
 ## Hibaelhárítás

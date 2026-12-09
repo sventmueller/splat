@@ -548,7 +548,7 @@ Některé změny se zpracovávají celé, při 10 MB zhruba 300 ms na stisk klá
 - **Značky změn** čtou repozitáře s objekty SHA-1 a prostými nebo zabalenými refy; repozitář se SHA-256 nebo reftable žádné neukáže. Soubor pod filtrem Gitu, jako je LFS, se porovnává s tím, co filtr uložil.
 - **Import z Wordu** vynechá text v záhlavích, zápatích a komentářích a obrázky ve formátu `.emz` nebo SVG si ponechají jen alternativní text.
 - **Vložit jako Markdown** čte RTF jako západní text a nadpisy v něm bere jen z velikosti písma. Většina programů nabízí také HTML, kterému dává přednost.
-- **Záměrně:** žádná čísla řádků, žádné okno nastavení, žádná nápověda Help Book, ne v App Store.
+- **Záměrně:** žádné okno nastavení, žádná nápověda Help Book, ne v App Store.
 - **Méně testováno na Intelu.** Testy okna běží jen na Apple Silicon; na Intelu CI spouští `cargo test`.
 
 ## Řešení potíží

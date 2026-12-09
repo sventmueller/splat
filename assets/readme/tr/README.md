@@ -548,7 +548,7 @@ Bazı değişiklikler tümüyle işlenir; 10 MB’ta tuş vuruşu başına yakla
 - **Değişiklik işaretleri** SHA-1 nesneleri ve düz ya da paketlenmiş ref’ler içeren depoları okur; SHA-256 ya da reftable kullanan bir depo işaret göstermez. LFS gibi bir Git filtresi altındaki dosya, filtrenin sakladığıyla karşılaştırılır.
 - **Word içe aktarma** üst bilgi, alt bilgi ve yorumlardaki metni geride bırakır; `.emz` ya da SVG biçimindeki görüntüler yalnızca alt metinlerini korur.
 - **Markdown Olarak Yapıştır** RTF’yi Batı metni olarak okur ve orada başlıkları yalnızca yazı tipi boyutlarından alır. Çoğu program HTML de sunar ve bu komut onu tercih eder.
-- **Tasarım gereği:** satır numarası yok, ayarlar penceresi yok, Help Book yok, App Store’da değil.
+- **Tasarım gereği:** ayarlar penceresi yok, Help Book yok, App Store’da değil.
 - **Intel’de daha az test edildi.** Pencere öz-testleri yalnızca Apple Silicon’da çalışır; Intel’de CI `cargo test` çalıştırır.
 
 ## Sorun giderme

@@ -548,7 +548,7 @@ Sommige wijzigingen worden volledig verwerkt, met ongeveer 300 ms per toetsaansl
 - **Wijzigingsmarkeringen** lezen repository's met SHA-1-objecten en gewone of ingepakte refs; een repository met SHA-256 of reftable toont er geen. Een bestand onder een Git-filter zoals LFS wordt vergeleken met wat het filter heeft opgeslagen.
 - **Word-import** neemt tekst in kopteksten, voetteksten en opmerkingen niet mee, en afbeeldingen als `.emz` of SVG behouden alleen hun alt-tekst.
 - **Plak als Markdown** leest RTF als westerse tekst en haalt koppen daaruit alleen uit lettergroottes. De meeste programma's bieden ook HTML aan, en dat gaat voor.
-- **Bewust zo:** geen regelnummers, geen instellingenvenster, geen Help Book, niet in de App Store.
+- **Bewust zo:** geen instellingenvenster, geen Help Book, niet in de App Store.
 - **Minder getest op Intel.** De zelftests met een venster draaien alleen op Apple Silicon; op Intel draait CI `cargo test`.
 
 ## Problemen oplossen

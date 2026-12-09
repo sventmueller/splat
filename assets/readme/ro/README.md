@@ -548,7 +548,7 @@ Unele modificări sunt procesate integral, la circa 300 ms pe apăsare de tastă
 - **Semnele de modificare** citesc depozite cu obiecte SHA-1 și referințe simple sau împachetate; unul cu SHA-256 sau reftable nu afișează niciunul. Un fișier sub un filtru Git precum LFS este comparat cu ce a stocat filtrul.
 - **Importul Word** nu preia textul din antete, subsoluri și comentarii, iar imaginile `.emz` sau SVG păstrează doar textul lor alternativ.
 - **Lipiți ca Markdown** citește RTF ca text occidental și preia titlurile de acolo doar din dimensiunile fonturilor. Majoritatea programelor oferă și HTML, pe care îl preferă.
-- **Prin concepție:** fără numere de rând, fără fereastră de setări, fără Help Book, fără App Store.
+- **Prin concepție:** fără fereastră de setări, fără Help Book, fără App Store.
 - **Testat mai puțin pe Intel.** Autotestele ferestrei rulează doar pe Apple Silicon; pe Intel, CI rulează `cargo test`.
 
 ## Depanare

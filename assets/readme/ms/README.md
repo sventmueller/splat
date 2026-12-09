@@ -547,7 +547,7 @@ Sesetengah perubahan diproses sepenuhnya, pada kira-kira 300 ms setiap ketukan k
 - **Tanda perubahan** membaca repositori dengan objek SHA-1 dan ref biasa atau ref terpadat; repositori dengan SHA-256 atau reftable tidak menunjukkan apa-apa. Fail di bawah penapis Git seperti LFS dibandingkan dengan apa yang disimpan oleh penapis.
 - **Import Word** meninggalkan teks dalam pengepala, pengaki dan ulasan, dan imej sebagai `.emz` atau SVG hanya mengekalkan teks alternatifnya.
 - **Tampal sebagai Markdown** membaca RTF sebagai teks Barat, dan di situ mengambil tajuk hanya daripada saiz fon. Kebanyakan program juga menawarkan HTML, yang diutamakannya.
-- **Dengan reka bentuk:** tiada nombor baris, tiada tetingkap tetapan, tiada Help Book, tiada dalam App Store.
+- **Dengan reka bentuk:** tiada tetingkap tetapan, tiada Help Book, tiada dalam App Store.
 - **Kurang diuji pada Intel.** Ujian kendiri tetingkap berjalan pada Apple Silicon sahaja; pada Intel, CI menjalankan `cargo test`.
 
 ## Penyelesaian masalah

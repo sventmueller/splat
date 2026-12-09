@@ -548,7 +548,7 @@ Vissa ändringar behandlas i sin helhet, med cirka 300 ms per tangenttryckning v
 - **Ändringsmarkeringar** läser arkiv med SHA-1-objekt och vanliga eller packade referenser; ett arkiv med SHA-256 eller reftable visar inga. En fil under ett Git-filter som LFS jämförs med det filtret har lagrat.
 - **Word-import** tar inte med text i sidhuvuden, sidfötter och kommentarer, och bilder som `.emz` eller SVG behåller bara sin alternativtext.
 - **Klistra in som Markdown** läser RTF som västerländsk text och hämtar rubriker där bara från teckenstorlekar. De flesta program erbjuder också HTML, som den föredrar.
-- **Av design:** inga radnummer, inget inställningsfönster, ingen Help Book, inte i App Store.
+- **Av design:** inget inställningsfönster, ingen Help Book, inte i App Store.
 - **Mindre testat på Intel.** Fönstertesterna körs bara på Apple Silicon; på Intel kör CI `cargo test`.
 
 ## Felsökning

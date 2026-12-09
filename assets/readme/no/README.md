@@ -548,7 +548,7 @@ Noen endringer behandles i sin helhet, med rundt 300 ms per tastetrykk ved 10 MB
 - **Endringsmerker** leser repositorier med SHA-1-objekter og vanlige eller pakkede referanser; et med SHA-256 eller reftable viser ingen. En fil under et Git-filter som LFS sammenlignes med det filteret har lagret.
 - **Word-import** tar ikke med tekst i topptekster, bunntekster og kommentarer, og bilder som `.emz` eller SVG beholder bare den alternative teksten.
 - **Lim inn som Markdown** leser RTF som vestlig tekst og henter overskrifter der bare fra skriftstørrelser. De fleste programmer tilbyr også HTML, som den foretrekker.
-- **Av prinsipp:** ingen linjenumre, ikke noe innstillingsvindu, ingen Help Book, ikke i App Store.
+- **Av prinsipp:** ikke noe innstillingsvindu, ingen Help Book, ikke i App Store.
 - **Mindre testet på Intel.** Vindusselvtestene kjører bare på Apple Silicon; på Intel kjører CI `cargo test`.
 
 ## Feilsøking

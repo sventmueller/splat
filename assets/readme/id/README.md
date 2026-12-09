@@ -548,7 +548,7 @@ Beberapa perubahan diproses penuh, sekitar 300 ms per ketukan tombol pada 10 MB:
 - **Tanda perubahan** membaca repositori dengan objek SHA-1 dan ref biasa atau ref terkemas; repositori dengan SHA-256 atau reftable tidak menunjukkan tanda apa pun. File di bawah filter Git seperti LFS dibandingkan dengan apa yang disimpan filter itu.
 - **Impor Word** meninggalkan teks di header, footer, dan komentar, dan gambar berupa `.emz` atau SVG hanya mempertahankan teks alternatifnya.
 - **Tempel sebagai Markdown** membaca RTF sebagai teks Barat, dan di sana mengambil heading hanya dari ukuran font. Sebagian besar program juga menawarkan HTML, yang lebih diutamakannya.
-- **Menurut rancangan:** tanpa nomor baris, tanpa jendela pengaturan, tanpa Help Book, tidak ada di App Store.
+- **Menurut rancangan:** tanpa jendela pengaturan, tanpa Help Book, tidak ada di App Store.
 - **Kurang diuji di Intel.** Uji mandiri jendela hanya berjalan di Apple Silicon; di Intel, CI menjalankan `cargo test`.
 
 ## Pemecahan masalah

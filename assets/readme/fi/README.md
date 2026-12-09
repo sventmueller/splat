@@ -548,7 +548,7 @@ Jotkin muutokset käsitellään kokonaan, noin 300 ms näppäinpainallusta kohti
 - **Muutosmerkinnät** lukevat repositorioita, joissa on SHA-1-objekteja ja tavallisia tai pakattuja viitteitä; repositorio, jossa on SHA-256 tai reftable, ei näytä niitä. Git-suodattimen, kuten LFS:n, alaista tiedostoa verrataan siihen, minkä suodatin on tallentanut.
 - **Word-tuonti** jättää pois ylä- ja alaotsakkeiden sekä kommenttien tekstin, ja `.emz`- tai SVG-kuvista säilyy vain vaihtoehtoinen teksti.
 - **Sijoita Markdownina** lukee RTF:n länsimaisena tekstinä ja ottaa siinä otsikot vain fonttikoista. Useimmat ohjelmat tarjoavat myös HTML:ää, jota se suosii.
-- **Tarkoituksella:** ei rivinumeroita, ei asetusikkunaa, ei Help Bookia, ei App Storessa.
+- **Tarkoituksella:** ei asetusikkunaa, ei Help Bookia, ei App Storessa.
 - **Vähemmän testattu Intelillä.** Ikkunan itsetestit ajetaan vain Apple Siliconilla; Intelillä CI ajaa `cargo test`.
 
 ## Vianmääritys

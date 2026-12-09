@@ -548,7 +548,7 @@ Manche Änderungen werden vollständig verarbeitet, bei 10 MB mit etwa 300 ms pr
 - **Änderungsmarkierungen** lesen Repositorys mit SHA-1-Objekten und einfachen oder gepackten Refs; eines mit SHA-256 oder Reftable zeigt keine. Eine Datei unter einem Git-Filter wie LFS wird mit dem verglichen, was der Filter gespeichert hat.
 - **Der Word-Import** übernimmt keinen Text aus Kopfzeilen, Fußzeilen und Kommentaren, und Bilder als `.emz` oder SVG behalten nur ihren Alternativtext.
 - **Als Markdown einsetzen** liest RTF als westlichen Text und übernimmt Überschriften dort nur aus Schriftgrößen. Die meisten Programme bieten auch HTML an, das es bevorzugt.
-- **Gewollt:** keine Zeilennummern, kein Einstellungsfenster, kein Hilfebuch, nicht im App Store.
+- **Gewollt:** kein Einstellungsfenster, kein Hilfebuch, nicht im App Store.
 - **Auf Intel weniger getestet.** Die Selbsttests mit Fenster laufen nur auf Apple Silicon; auf Intel führt CI `cargo test` aus.
 
 ## Fehlerbehebung

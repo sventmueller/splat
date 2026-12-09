@@ -547,7 +547,7 @@ Một số thay đổi được xử lý toàn bộ, khoảng 300 ms cho mỗi l
 - **Dấu thay đổi** đọc các kho có đối tượng SHA-1 và ref thường hoặc ref đóng gói; kho dùng SHA-256 hoặc reftable không hiện dấu nào. Tệp chịu bộ lọc Git như LFS được so sánh với những gì bộ lọc đã lưu.
 - **Nhập Word** bỏ lại văn bản trong đầu trang, chân trang và nhận xét, và hình ảnh dạng `.emz` hoặc SVG chỉ giữ văn bản thay thế.
 - **Dán dưới dạng Markdown** đọc RTF như văn bản phương Tây, và ở đó chỉ lấy đề mục từ cỡ phông. Hầu hết chương trình cũng cung cấp HTML, và lệnh này ưu tiên HTML.
-- **Có chủ ý:** không có số dòng, không có cửa sổ cài đặt, không có Help Book, không có trên App Store.
+- **Có chủ ý:** không có cửa sổ cài đặt, không có Help Book, không có trên App Store.
 - **Ít được thử nghiệm hơn trên Intel.** Các bài tự kiểm tra có cửa sổ chỉ chạy trên Apple Silicon; trên Intel, CI chạy `cargo test`.
 
 ## Khắc phục sự cố

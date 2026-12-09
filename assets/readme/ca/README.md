@@ -547,7 +547,7 @@ Alguns canvis es processen sencers, amb uns 300 ms per pulsació de tecla a 10 M
 - **Les marques de canvis** llegeixen repositoris amb objectes SHA-1 i refs simples o empaquetades; un amb SHA-256 o reftable no en mostra cap. Un fitxer sota un filtre de Git com LFS es compara amb el que el filtre ha desat.
 - **La importació del Word** no incorpora el text de capçaleres, peus de pàgina i comentaris, i les imatges en `.emz` o SVG només conserven el text alternatiu.
 - **Enganxa com a Markdown** llegeix l’RTF com a text occidental, i només en pren les capçaleres a partir de les mides de lletra. La majoria de programes també ofereixen HTML, que és el que prefereix.
-- **Per disseny:** sense números de línia, sense finestra d’ajustos, sense Help Book, no és a l’App Store.
+- **Per disseny:** sense finestra d’ajustos, sense Help Book, no és a l’App Store.
 - **Provat menys en Intel.** Els autotests de finestra només s’executen en Apple Silicon; en Intel, la CI executa `cargo test`.
 
 ## Resolució de problemes

@@ -548,7 +548,7 @@ Algunos cambios se procesan por completo, con unos 300 ms por pulsación a 10 MB
 - **Las marcas de cambios** leen repositorios con objetos SHA-1 y refs sueltas o empaquetadas; uno con SHA-256 o reftable no muestra ninguna. Un archivo bajo un filtro de Git como LFS se compara con lo que guardó el filtro.
 - **La importación de Word** no incorpora el texto de cabeceras, pies de página y comentarios, y las imágenes en `.emz` o SVG conservan solo su texto alternativo.
 - **Pegar como Markdown** lee el RTF como texto occidental, y allí solo toma los encabezamientos de los tamaños de letra. La mayoría de los programas también ofrecen HTML, que es lo que prefiere.
-- **Por diseño:** sin números de línea, sin ventana de ajustes, sin Help Book y no está en la App Store.
+- **Por diseño:** sin ventana de ajustes, sin Help Book y no está en la App Store.
 - **Menos probada en Intel.** Las pruebas automáticas de la ventana se ejecutan solo en Apple Silicon; en Intel, la CI ejecuta `cargo test`.
 
 ## Solución de problemas

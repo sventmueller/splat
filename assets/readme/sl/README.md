@@ -548,7 +548,7 @@ Nekatere spremembe se obdelajo v celoti, pri okoli 300 ms na pritisk tipke pri 1
 - **Oznake sprememb** berejo repozitorije z objekti SHA-1 in navadnimi ali pakiranimi referencami; repozitorij s SHA-256 ali reftable ne pokaže nobene. Datoteka pod filtrom Git, kot je LFS, se primerja s tem, kar je shranil filter.
 - **Uvoz iz Worda** izpusti besedilo v glavah, nogah in komentarjih, slike kot `.emz` ali SVG pa obdržijo le nadomestno besedilo.
 - **Prilepi kot Markdown** bere RTF kot zahodno besedilo, naslove v njem pa jemlje samo iz velikosti pisave. Večina programov ponuja tudi HTML, ki mu daje prednost.
-- **Po zasnovi:** brez številk vrstic, brez okna z nastavitvami, brez Help Booka, ne v App Storu.
+- **Po zasnovi:** brez okna z nastavitvami, brez Help Booka, ne v App Storu.
 - **Manj preizkušen na Intelu.** Samotesti oken tečejo samo na Applovih čipih; na Intelu CI požene `cargo test`.
 
 ## Odpravljanje težav

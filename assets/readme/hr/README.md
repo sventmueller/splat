@@ -548,7 +548,7 @@ Neke se promjene obrađuju u cijelosti, oko 300 ms po pritisku tipke kod 10 MB: 
 - **Oznake promjena** čitaju repozitorije s SHA-1 objektima i običnim ili pakiranim referencama; repozitorij sa SHA-256 ili reftableom ne prikazuje ih. Datoteka pod Git filtrom kao što je LFS uspoređuje se s onim što je filtar pohranio.
 - **Uvoz iz Worda** izostavlja tekst u zaglavljima, podnožjima i komentarima, a slike kao `.emz` ili SVG zadržavaju samo alternativni tekst.
 - **Zalijepi kao Markdown** čita RTF kao zapadni tekst, a naslove u njemu uzima samo iz veličina fonta. Većina programa nudi i HTML, kojem daje prednost.
-- **Namjerno:** bez brojeva redaka, bez prozora s postavkama, bez Help Booka, nije u App Storeu.
+- **Namjerno:** bez prozora s postavkama, bez Help Booka, nije u App Storeu.
 - **Slabije testirano na Intelu.** Samoprovjere prozora rade samo na Apple Siliconu; na Intelu CI pokreće `cargo test`.
 
 ## Rješavanje problema

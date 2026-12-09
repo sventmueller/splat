@@ -548,7 +548,7 @@ Alcune modifiche vengono elaborate per intero, con circa 300 ms per battuta di t
 - **I segni delle modifiche** leggono repository con oggetti SHA-1 e ref semplici o compattati; uno con SHA-256 o reftable non ne mostra nessuno. Un file sotto un filtro Git come LFS viene confrontato con ciò che il filtro ha memorizzato.
 - **L’importazione da Word** non riprende il testo in intestazioni, piè di pagina e commenti, e le immagini in `.emz` o SVG mantengono solo il loro testo alternativo.
 - **Incolla come Markdown** legge l’RTF come testo occidentale, e lì ricava le intestazioni solo dalle dimensioni dei caratteri. La maggior parte dei programmi offre anche l’HTML, che ha la precedenza.
-- **Per scelta:** niente numeri di riga, niente finestra delle impostazioni, niente Help Book, non è nell’App Store.
+- **Per scelta:** niente finestra delle impostazioni, niente Help Book, non è nell’App Store.
 - **Meno testato su Intel.** I test automatici con finestra girano solo su Apple Silicon; su Intel la CI esegue `cargo test`.
 
 ## Risoluzione dei problemi
