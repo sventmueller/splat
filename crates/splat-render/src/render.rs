@@ -323,6 +323,8 @@ fn para_look(style: &ParaStyle, s: f64, continues_group: bool) -> ParaLook {
             look.spacing = 0.0;
             look.head = 0.0;
             look.first_line = 0.0;
+            // Spacing before a cell stays inside it; the table's own margin holds it instead.
+            look.spacing_before = None;
         }
         ParaKind::Rule => {
             look.frame = Frame::Rule;
@@ -504,10 +506,14 @@ impl RenderCtx<'_> {
                     ..
                 } = &style.kind
                 {
-                    let t = blocks
-                        .tables
-                        .entry(*table as usize)
-                        .or_insert_with(|| text_table(s, *columns as usize));
+                    let t = blocks.tables.entry(*table as usize).or_insert_with(|| {
+                        let t = text_table(s, *columns as usize);
+                        // Nothing below a table keeps the next one apart; AppKit takes this margin off the width as well.
+                        if style.space_before {
+                            set_edge(&t, s * 0.7, NSTextBlockLayer::Margin, NSRectEdge::MinY);
+                        }
+                        t
+                    });
                     let (column, span) = cell_columns(style.mirrored, *columns, *col, *span);
                     let cell = table_cell(
                         t,
@@ -1234,6 +1240,19 @@ mod tests {
             ..style(ParaKind::Body)
         };
         assert_eq!(para_look(&after_table, 20.0, false).spacing_before, Some(18.0));
+        let cell_after_table = ParaStyle {
+            space_before: true,
+            ..style(ParaKind::TableCell {
+                table: 1,
+                row: 0,
+                col: 0,
+                header: true,
+                align: Align::None,
+                columns: 2,
+                span: 1,
+            })
+        };
+        assert_eq!(para_look(&cell_after_table, 20.0, false).spacing_before, None);
     }
 
     #[test]
