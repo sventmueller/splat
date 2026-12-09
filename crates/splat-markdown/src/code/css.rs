@@ -15,26 +15,26 @@ struct Statement {
     has_colon: bool,
 }
 
-pub(super) fn tokens(code: &str) -> Tokens {
+pub(super) fn tokens(code: &str, line_comments: bool) -> Tokens {
     let mut out = Vec::new();
     let mut at = 0;
     while let Some(c) = code[at..].chars().next() {
-        if let Some((end, kind)) = construct(code, at) {
+        if let Some((end, kind)) = construct(code, at, line_comments) {
             out.push((at..end, kind));
             at = end;
         } else if c.is_whitespace() || matches!(c, '{' | '}' | ';') {
             at += c.len_utf8();
         } else {
-            let statement = statement(code, at);
+            let statement = statement(code, at, line_comments);
             let end = statement.end.max(at + c.len_utf8());
             if c == '@' {
-                at_rule(code, at..end, &mut out);
+                at_rule(code, at..end, line_comments, &mut out);
             } else if statement.opens_block {
-                selector(code, at..end, &mut out);
+                selector(code, at..end, line_comments, &mut out);
             } else if statement.has_colon {
-                declaration(code, at..end, &mut out);
+                declaration(code, at..end, line_comments, &mut out);
             } else {
-                values(code, at..end, &mut out);
+                values(code, at..end, line_comments, &mut out);
             }
             at = end;
         }
@@ -42,11 +42,17 @@ pub(super) fn tokens(code: &str) -> Tokens {
     out
 }
 
-/// The end and kind of the comment or string that starts at `at`.
-fn construct(code: &str, at: usize) -> Option<(usize, CodeToken)> {
+/// The end and kind of the comment or string that starts at `at`; `line_comments` for SCSS and Less, where `//` comments
+/// out the rest of its line.
+fn construct(code: &str, at: usize, line_comments: bool) -> Option<(usize, CodeToken)> {
     let rest = &code[at..];
     if let Some(body) = rest.strip_prefix("/*") {
         let end = body.find("*/").map_or(code.len(), |k| at + 2 + k + 2);
+        return Some((end, CodeToken::Comment));
+    }
+    // Behind `:` or `(` it is an address, as in `url(http://a.b)` and `url(//a.b)`, which Sass reads as one.
+    if line_comments && rest.starts_with("//") && !code[..at].ends_with([':', '(']) {
+        let end = rest.find('\n').map_or(code.len(), |k| at + k);
         return Some((end, CodeToken::Comment));
     }
     let quote = rest.chars().next().filter(|&c| matches!(c, '"' | '\''))?;
@@ -55,12 +61,12 @@ fn construct(code: &str, at: usize) -> Option<(usize, CodeToken)> {
 
 /// The statement that starts at `start`, which ends before `{`, `;` or `}` outside brackets, at the end of its line, or
 /// where a comment or string begins that runs on to the next line.
-fn statement(code: &str, start: usize) -> Statement {
+fn statement(code: &str, start: usize, line_comments: bool) -> Statement {
     let mut depth = 0usize;
     let mut has_colon = false;
     let mut at = start;
     while let Some(c) = code[at..].chars().next() {
-        if let Some((end, _)) = construct(code, at) {
+        if let Some((end, _)) = construct(code, at, line_comments) {
             if code[at..end].contains('\n') {
                 break;
             }
@@ -112,15 +118,15 @@ fn number_len(s: &str) -> usize {
         .unwrap_or(s.len())
 }
 
-fn at_rule(code: &str, range: Range<usize>, out: &mut Tokens) {
+fn at_rule(code: &str, range: Range<usize>, line_comments: bool, out: &mut Tokens) {
     let name = 1 + ident_len(&code[range.start + 1..range.end]);
     if name > 1 {
         out.push((range.start..range.start + name, CodeToken::Keyword));
     }
-    values(code, range.start + name..range.end, out);
+    values(code, range.start + name..range.end, line_comments, out);
 }
 
-fn declaration(code: &str, range: Range<usize>, out: &mut Tokens) {
+fn declaration(code: &str, range: Range<usize>, line_comments: bool, out: &mut Tokens) {
     let rest = &code[range.clone()];
     let sigil = usize::from(rest.starts_with('$'));
     let ident = ident_len(&rest[sigil..]);
@@ -128,14 +134,14 @@ fn declaration(code: &str, range: Range<usize>, out: &mut Tokens) {
     if name > 0 {
         out.push((range.start..range.start + name, CodeToken::Keyword));
     }
-    values(code, range.start + name..range.end, out);
+    values(code, range.start + name..range.end, line_comments, out);
 }
 
-fn selector(code: &str, range: Range<usize>, out: &mut Tokens) {
+fn selector(code: &str, range: Range<usize>, line_comments: bool, out: &mut Tokens) {
     let mut at = range.start;
     while let Some(c) = code[at..range.end].chars().next() {
         let rest = &code[at..range.end];
-        if let Some((end, kind)) = construct(code, at) {
+        if let Some((end, kind)) = construct(code, at, line_comments) {
             out.push((at..end, kind));
             at = end;
             continue;
@@ -162,11 +168,11 @@ fn selector(code: &str, range: Range<usize>, out: &mut Tokens) {
 }
 
 /// The strings, comments, numbers, colors and `!important` of a value; its words keep the color of plain text.
-fn values(code: &str, range: Range<usize>, out: &mut Tokens) {
+fn values(code: &str, range: Range<usize>, line_comments: bool, out: &mut Tokens) {
     let mut at = range.start;
     while let Some(c) = code[at..range.end].chars().next() {
         let rest = &code[at..range.end];
-        if let Some((end, kind)) = construct(code, at) {
+        if let Some((end, kind)) = construct(code, at, line_comments) {
             out.push((at..end, kind));
             at = end;
             continue;
@@ -284,6 +290,25 @@ mod tests {
                 ("\"z\\\nw\"", CodeToken::String),
             ]
         );
+    }
+
+    #[test]
+    fn scss_and_less_comment_out_the_rest_of_a_line_but_not_an_address() {
+        let code = "// Don't: .a { b }\n.a { color: red; // it's: .b {\n  background: url(http://x.y/a.png) url(//x.y/b.png); }\n";
+        for info in ["scss", "less"] {
+            assert_eq!(
+                tokens_of(info, code),
+                vec![
+                    ("// Don't: .a { b }", CodeToken::Comment),
+                    (".a", CodeToken::Selector),
+                    ("color", CodeToken::Keyword),
+                    ("// it's: .b {", CodeToken::Comment),
+                    ("background", CodeToken::Keyword),
+                ],
+                "{info}"
+            );
+        }
+        assert_eq!(tokens_of("css", "// x\n"), vec![]);
     }
 
     #[test]

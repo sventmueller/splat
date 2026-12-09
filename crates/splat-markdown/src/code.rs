@@ -697,7 +697,12 @@ const LANGS: &[Lang] = &[
     Lang {
         line_comments: &[],
         style_sheet: true,
-        ..lang(&["css", "scss", "less"], &[])
+        ..lang(&["css"], &[])
+    },
+    Lang {
+        line_comments: &["//"],
+        style_sheet: true,
+        ..lang(&["scss", "less"], &[])
     },
     Lang {
         quotes: &['"', '\'', '`'],
@@ -829,7 +834,7 @@ pub fn tokens(info: &str, code: &str) -> Vec<(Range<usize>, CodeToken)> {
         return vec![];
     };
     if lang.style_sheet {
-        return css::tokens(code);
+        return css::tokens(code, !lang.line_comments.is_empty());
     }
     let mut out = Vec::new();
     let line_end = |from: usize| code[from..].find('\n').map_or(code.len(), |i| from + i);
