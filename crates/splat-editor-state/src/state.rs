@@ -848,6 +848,13 @@ impl State {
             .is_some_and(|i| matches!(self.index.para(&self.layout, i).style.kind, ParaKind::Code { .. }))
     }
 
+    /// Whether `p` lies in a table cell of the preview.
+    pub fn preview_in_table(&self, p: Shown) -> bool {
+        self.index
+            .para_at(p)
+            .is_some_and(|i| matches!(self.index.para(&self.layout, i).style.kind, ParaKind::TableCell { .. }))
+    }
+
     /// The preview view now shows the last change, with the blocks of `changed` outside `eager` as plain text; whether
     /// any are left to render.
     pub fn preview_shown(&mut self, changed: Range<usize>, eager: &Range<usize>) -> bool {
@@ -1556,7 +1563,7 @@ mod tests {
 
     #[test]
     fn what_the_state_keeps_beside_the_text_stays_until_it_changes() {
-        let text = "Text\n\n```\ncode\n```\n";
+        let text = "Text\n\n```\ncode\n```\n\n| a |\n|---|\n| b |\n";
         let mut state = shown(text);
         assert_eq!(state.rendered_dark(), Some(false));
         assert!(state.macros().is_empty());
@@ -1579,6 +1586,8 @@ mod tests {
         let shown_len: usize = state.blocks.lens.iter().sum();
         assert!(!state.preview_in_code(Shown::new(0)));
         assert!((0..shown_len).any(|at| state.preview_in_code(Shown::new(at))));
+        assert!(!state.preview_in_table(Shown::new(0)));
+        assert!((0..shown_len).any(|at| state.preview_in_table(Shown::new(at))));
         assert!(update(&mut state, text, 1).preview.is_none(), "nothing changed");
         state.note_preview_edit((Shown::new(0)..Shown::new(1), 1));
         assert!(

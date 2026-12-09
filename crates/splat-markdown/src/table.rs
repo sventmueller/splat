@@ -4,7 +4,7 @@
 use crate::text::{Byte, TextAt, line_end, line_start};
 use std::ops::Range;
 
-use unicode_width::UnicodeWidthStr;
+use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 use super::doc::{Align, Block, BlockKind, Doc, block_path};
 use super::edit::Edit;
@@ -18,6 +18,8 @@ pub(crate) struct Table {
     pub range: Range<Byte>,
     /// Container prefix of the first line, e.g. `> ` inside a block quote or `- ` in a list item.
     pub prefix: String,
+    /// Where the text of each cell stands in the source, row by row; a row may hold fewer than the header.
+    pub cells: Vec<Vec<Range<Byte>>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -70,6 +72,7 @@ pub(crate) fn table_at(doc: &Doc, offset: Byte) -> Option<(Table, Cell)> {
     };
     let cols = alignments.len();
     let mut rows = Vec::new();
+    let mut cells = Vec::new();
     let mut cell = Cell { row: 0, col: 0 };
     for (r, row) in block.children().iter().enumerate() {
         // comrak drops cells beyond the header's number, and rewriting the table would lose what they say.
@@ -81,20 +84,30 @@ pub(crate) fn table_at(doc: &Doc, offset: Byte) -> Option<(Table, Cell)> {
         {
             return None;
         }
-        let mut cells: Vec<String> = row
+        cells.push(
+            row.children()
+                .iter()
+                .map(|c| {
+                    let written = text.at(c.range.clone());
+                    let start = c.range.start + (written.len() - written.trim_start().len());
+                    start..start.max(c.range.end - (written.len() - written.trim_end().len()))
+                })
+                .collect::<Vec<_>>(),
+        );
+        let mut shown: Vec<String> = row
             .children()
             .iter()
             .map(|c| text.at(c.range.clone()).trim().to_string())
             .collect();
-        cells.resize(cols, String::new());
-        rows.push(cells);
+        shown.resize(cols, String::new());
+        rows.push(shown);
         if row.range.start <= offset && offset <= row.range.end {
             cell.row = r;
             cell.col = row
                 .children()
                 .iter()
                 .position(|c| offset <= c.range.end)
-                .unwrap_or(cols - 1);
+                .unwrap_or(row.children().len().min(cols - 1));
         }
     }
     if rows.is_empty() {
@@ -106,9 +119,36 @@ pub(crate) fn table_at(doc: &Doc, offset: Byte) -> Option<(Table, Cell)> {
             aligns: alignments.to_vec(),
             range: line_begin..end,
             prefix,
+            cells,
         },
         cell,
     ))
+}
+
+/// Whether the line of `row` alone stands out in `source`, the text of a table: the pipes of every other line stand in
+/// the same columns, as after the table was lined up, and that row's do not, as after typing into one of its cells.
+fn only_row_out_of_line(source: &str, row: usize) -> bool {
+    let line = if row == 0 { 0 } else { row + 1 };
+    let pipes = |l: &str| {
+        let mut columns = Vec::new();
+        let (mut column, mut escaped) = (0, false);
+        for c in l.chars() {
+            if c == '|' && !escaped {
+                columns.push(column);
+            }
+            column += c.width().unwrap_or(0);
+            escaped = c == '\\' && !escaped;
+        }
+        columns
+    };
+    let lines: Vec<Vec<usize>> = source.split('\n').map(|l| pipes(l.trim_end_matches('\r'))).collect();
+    let Some(edited) = lines.get(line) else {
+        return false;
+    };
+    let mut others = lines.iter().enumerate().filter(|&(i, _)| i != line).map(|(_, p)| p);
+    others
+        .next()
+        .is_some_and(|first| first != edited && others.all(|p| p == first))
 }
 
 impl Table {
@@ -235,6 +275,166 @@ pub fn table_edit(doc: &Doc, offset: Byte, op: TableOp) -> Option<Edit> {
     Some(replace_table(&table, target, false))
 }
 
+/// The caret moved from `from` at `at` to `target` with the table left as it is, its text `select`ed. A cell the source
+/// lacks is written at the end of its line, and a row behind the last one is added as a line of its own; where the header
+/// has no pipe in front, the row left loses the one it needed while its first cell was empty.
+fn move_to(table: &Table, text: &str, at: Byte, from: Cell, target: Cell, select: bool) -> Option<Edit> {
+    let mut lines = Vec::new();
+    let mut start = table.range.start;
+    for l in text.at(table.range.clone()).split('\n') {
+        lines.push(start..start + l.len());
+        start = start + l.len() + 1;
+    }
+    let line_of = |row: usize| if row == 0 { 0 } else { row + 1 };
+    let body_start = |l: &Range<Byte>| (l.start + table.prefix.len()).min(l.end);
+    let body = |i: usize| text.at(body_start(&lines[i])..lines[i].end);
+    let piped = body(0).starts_with('|');
+    let mut bodies = std::collections::BTreeMap::new();
+    if !piped && from.row > 0 && !table.rows[from.row][0].is_empty() {
+        let i = line_of(from.row);
+        lines.get(i)?;
+        if let Some(rest) = without_outer_pipes(body(i), body(0)) {
+            bodies.insert(i, rest);
+        }
+    }
+    let len = |c: &Range<Byte>| if select { c.end - c.start } else { 0 };
+    let (target_line, mut caret) = if target.row < table.cells.len() {
+        let i = line_of(target.row);
+        lines.get(i)?;
+        let removed = bodies.get(&i).map_or(0, |b: &String| body(i).len() - b.len());
+        let have = written_cells(bodies.get(&i).map_or(body(i), |b| b.as_str()));
+        match table.cells[target.row].get(target.col).filter(|_| target.col < have) {
+            Some(cell) if bodies.is_empty() => {
+                return Some(Edit {
+                    range: at..at,
+                    replacement: String::new(),
+                    selection: cell.start..cell.start + len(cell),
+                });
+            }
+            Some(cell) => (Some(i), (cell.start - body_start(&lines[i]) - removed, len(cell))),
+            None => {
+                let (b, pos) = with_cell(bodies.get(&i).map_or(body(i), |b| b.as_str()), have, target.col);
+                bodies.insert(i, b);
+                (Some(i), (pos, 0))
+            }
+        }
+    } else {
+        (None, (0, 0))
+    };
+    let appended = target_line.is_none().then(|| {
+        if !piped {
+            caret.0 = 2;
+            return "| |".to_string();
+        }
+        let (row, pos) = shaped_like(body(0));
+        caret.0 = pos;
+        row
+    });
+    let span: Vec<usize> = bodies.keys().copied().chain(target_line).collect();
+    let (first, mut last) = match (span.iter().min(), span.iter().max()) {
+        (Some(&f), Some(&l)) => (f, l),
+        _ => (lines.len(), lines.len() - 1),
+    };
+    if appended.is_some() {
+        last = lines.len() - 1;
+    }
+    let range_start = lines.get(first).map_or(table.range.end, |l| l.start);
+    let mut replacement = String::new();
+    let mut selection = range_start..range_start;
+    for (i, line) in lines.iter().enumerate().take(last + 1).skip(first) {
+        if i > first {
+            replacement.push('\n');
+        }
+        replacement.push_str(text.at(line.start..body_start(line)));
+        if target_line == Some(i) {
+            selection.start = range_start + replacement.len() + caret.0;
+        }
+        replacement.push_str(bodies.get(&i).map_or(body(i), |b| b.as_str()));
+    }
+    if let Some(row) = appended {
+        replacement.push('\n');
+        replacement.push_str(&continuation_of(&table.prefix));
+        selection.start = range_start + replacement.len() + caret.0;
+        replacement.push_str(&row);
+    }
+    let range_end = lines.get(last).map_or(table.range.end, |l| l.end);
+    selection.end = selection.start + caret.1;
+    Some(Edit {
+        range: range_start..range_end.max(range_start),
+        replacement,
+        selection,
+    })
+}
+
+/// A row written `| text` under a `header` without a pipe in front, written as the header is.
+fn without_outer_pipes(body: &str, header: &str) -> Option<String> {
+    let mut rest = body.strip_prefix('|')?.trim().to_string();
+    if !ends_in_pipe(header.trim_end()) && ends_in_pipe(&rest) {
+        rest.pop();
+        rest.truncate(rest.trim_end().len());
+    }
+    Some(rest)
+}
+
+/// The line of a row whose source writes `have` cells, extended up to cell `col`, and where in it that cell's text goes.
+fn with_cell(body: &str, have: usize, col: usize) -> (String, usize) {
+    let mut b = body.trim_end().to_string();
+    if ends_in_pipe(&b) {
+        for _ in have..col {
+            b.push_str("  |");
+        }
+        b.push(' ');
+        let pos = b.len();
+        b.push_str(" |");
+        (b, pos)
+    } else {
+        for _ in have..col {
+            b.push_str(" |");
+        }
+        b.push_str(" | ");
+        let pos = b.len();
+        (b, pos)
+    }
+}
+
+/// An empty row with its pipes where `header` has them, and where its first cell's text goes.
+fn shaped_like(header: &str) -> (String, usize) {
+    let row: String = header
+        .trim_end()
+        .chars()
+        .map(|c| {
+            if c == '|' {
+                "|".to_string()
+            } else {
+                " ".repeat(c.width().unwrap_or(1))
+            }
+        })
+        .collect();
+    let pos = row.find(|c| c != '|').map_or(row.len(), |k| (k + 1).min(row.len()));
+    (row, pos)
+}
+
+/// Whether `s` ends in a pipe that is not escaped.
+fn ends_in_pipe(s: &str) -> bool {
+    s.ends_with('|') && s[..s.len() - 1].chars().rev().take_while(|&c| c == '\\').count() % 2 == 0
+}
+
+/// How many cells the source of a row writes; comrak adds empty ones up to the header's number, which have no place.
+fn written_cells(body: &str) -> usize {
+    let b = body.trim();
+    let b = b.strip_prefix('|').unwrap_or(b);
+    let b = if ends_in_pipe(b) { &b[..b.len() - 1] } else { b };
+    let mut escaped = false;
+    1 + b
+        .chars()
+        .filter(|&c| {
+            let pipe = c == '|' && !escaped;
+            escaped = c == '\\' && !escaped;
+            pipe
+        })
+        .count()
+}
+
 fn replace_table(table: &Table, target: Cell, select: bool) -> Edit {
     let (rendered, offsets) = table.render();
     let start = table.range.start + offsets[target.row][target.col];
@@ -250,44 +450,47 @@ fn replace_table(table: &Table, target: Cell, select: bool) -> Edit {
     }
 }
 
-/// Moves to the next (or previous) cell, appending a row after the last cell. The table is re-aligned.
+/// Moves to the next (or previous) cell, appending a row after the last cell. The table is lined up again only where the
+/// row the caret leaves alone stands out of line; otherwise its source stays as it is.
 pub fn navigate(doc: &Doc, offset: Byte, way: Direction) -> Option<Edit> {
-    let (mut table, cell) = table_at(doc, doc.fit_at(offset))?;
+    let at = doc.fit_at(offset);
+    let (table, cell) = table_at(doc, at)?;
     let cols = table.aligns.len();
     let index = cell.row * cols + cell.col;
     let target = match way {
-        Direction::Backward => {
-            if index == 0 {
-                return Some(replace_table(&table, cell, true));
-            }
-            index - 1
-        }
+        Direction::Backward => index.saturating_sub(1),
         Direction::Forward => index + 1,
     };
-    if target >= table.rows.len() * cols {
-        table.rows.push(vec![String::new(); cols]);
-    }
     let target = Cell {
         row: target / cols,
         col: target % cols,
     };
-    Some(replace_table(&table, target, true))
+    Some(moved(doc, at, table, cell, target, true))
 }
 
-/// Moves to the same column in the next row, appending a row at the end of the table.
+/// Moves to the same column in the next row, appending a row at the end of the table; lined up as `navigate` does.
 pub fn move_down(doc: &Doc, offset: Byte) -> Option<Edit> {
-    let (mut table, cell) = table_at(doc, doc.fit_at(offset))?;
-    if cell.row + 1 >= table.rows.len() {
+    let at = doc.fit_at(offset);
+    let (table, cell) = table_at(doc, at)?;
+    let target = Cell {
+        row: cell.row + 1,
+        col: cell.col,
+    };
+    Some(moved(doc, at, table, cell, target, false))
+}
+
+/// The caret moved from `cell` at `at` to `target`, with the table lined up again only if typing put its row out of line.
+fn moved(doc: &Doc, at: Byte, mut table: Table, cell: Cell, target: Cell, select: bool) -> Edit {
+    let text = doc.text();
+    if !only_row_out_of_line(text.at(table.range.clone()), cell.row)
+        && let Some(edit) = move_to(&table, text, at, cell, target, select)
+    {
+        return edit;
+    }
+    if target.row >= table.rows.len() {
         table.rows.push(vec![String::new(); table.aligns.len()]);
     }
-    Some(replace_table(
-        &table,
-        Cell {
-            row: cell.row + 1,
-            col: cell.col,
-        },
-        false,
-    ))
+    replace_table(&table, target, select)
 }
 
 pub(crate) fn new_table(rows: usize, cols: usize) -> String {
@@ -298,6 +501,7 @@ pub(crate) fn new_table(rows: usize, cols: usize) -> String {
         aligns: vec![Align::None; cols],
         range: Byte::default()..Byte::default(),
         prefix: String::new(),
+        cells: Vec::new(),
     };
     for (c, cell) in table.rows[0].iter_mut().enumerate() {
         *cell = splat_i18n::tf("Spalte {}", &[&(c + 1).to_string()]);
@@ -322,8 +526,13 @@ mod hidden_cells_tests {
     #[test]
     fn a_cell_the_source_does_not_have_stays_empty() {
         let t = "| a | b |\n|---|---|\n| 1 |\n";
-        let edit = navigate(&parse(t), Byte::new(t.find('a').unwrap()), Direction::Forward).unwrap();
+        let edit = table_edit(&parse(t), Byte::new(t.find('a').unwrap()), TableOp::Format).unwrap();
         assert_eq!(edit.replacement, "| a   | b   |\n|-----|-----|\n| 1   |     |");
+        let edit = navigate(&parse(t), Byte::new(t.find('1').unwrap()), Direction::Forward).unwrap();
+        assert_eq!(
+            edit.replacement, "| a   | b   |\n|-----|-----|\n| 1   |     |",
+            "lined up to give it a place"
+        );
     }
 }
 
@@ -452,6 +661,101 @@ mod tests {
             "a",
             "the first cell has nothing before it"
         );
+    }
+
+    #[test]
+    fn moving_through_a_table_leaves_its_source_as_it_is() {
+        let t = "> | a | bb |\n> |:-|--:|\n> | 1 |\n> | ä | 4 |\n";
+        let d = parse(t);
+        for (from, way, selected) in [
+            ('a', Direction::Forward, "bb"),
+            ('1', Direction::Backward, "bb"),
+            ('ä', Direction::Forward, "4"),
+            ('4', Direction::Backward, "ä"),
+        ] {
+            let e = navigate(&d, Byte::new(t.find(from).unwrap()), way).unwrap();
+            assert_eq!((e.range.is_empty(), e.replacement.as_str()), (true, ""), "from {from}");
+            assert_eq!(t.at(e.selection.clone()), selected, "from {from}");
+        }
+        let e = move_down(&d, Byte::new(t.find('a').unwrap())).unwrap();
+        assert_eq!(
+            (e.replacement.as_str(), t.from(e.selection.start).chars().next()),
+            ("", Some('1'))
+        );
+        let e = navigate(&d, Byte::new(t.find('4').unwrap()), Direction::Forward).unwrap();
+        let out = apply(t, &e);
+        assert_eq!(
+            out, "> | a | bb |\n> |:-|--:|\n> | 1 |\n> | ä | 4 |\n> |   |    |\n",
+            "a row shaped like the header"
+        );
+        assert_eq!(e.selection, Byte::new(t.len() + 4)..Byte::new(t.len() + 4));
+        let t = "Name | B\n--- | ---\nx | y\nzz | w\n";
+        let e = navigate(&parse(t), Byte::new(t.find('w').unwrap()), Direction::Forward).unwrap();
+        assert_eq!(
+            apply(t, &e),
+            "Name | B\n--- | ---\nx | y\nzz | w\n| |\n",
+            "a pipe while the first cell is empty"
+        );
+        let t = "| aaa | b |\n|-----|---|\n| 1 | 2 |\n| 3 | 4 |\n";
+        let e = navigate(&parse(t), Byte::new(t.find('4').unwrap()), Direction::Forward).unwrap();
+        assert_eq!(
+            apply(t, &e),
+            "| aaa | b |\n|-----|---|\n| 1 | 2 |\n| 3 | 4 |\n|     |   |\n"
+        );
+    }
+
+    #[test]
+    fn a_row_added_to_a_table_without_outer_pipes_ends_up_written_like_the_others() {
+        let step = |t: &str, at: usize, way: Option<Direction>| {
+            let d = parse(t);
+            let e = match way {
+                Some(way) => navigate(&d, Byte::new(at), way),
+                None => move_down(&d, Byte::new(at)),
+            }
+            .unwrap();
+            (apply(t, &e), e.selection.start.get())
+        };
+        let t = "Name | B\n--- | ---\nzz | w\n";
+        let (t, at) = step(t, t.find('w').unwrap(), Some(Direction::Forward));
+        let typed = format!("{}drei{}", &t[..at], &t[at..]);
+        let (t, at) = step(&typed, at + 4, Some(Direction::Forward));
+        assert_eq!(t, "Name | B\n--- | ---\nzz | w\ndrei | \n");
+        assert_eq!(at, t.len() - 1);
+        let typed = format!("{}x{}", &t[..at], &t[at..]);
+        let (t, _) = step(&typed, at + 1, None);
+        assert_eq!(t, "Name | B\n--- | ---\nzz | w\ndrei | x\n| |\n");
+        let t = "Name | B\n--- | ---\n| vier\nzz | w\n";
+        let (out, at) = step(t, t.find("vier").unwrap(), None);
+        assert_eq!(out, "Name | B\n--- | ---\nvier\nzz | w\n");
+        assert_eq!(out.from(Byte::new(at)).chars().next(), Some('z'));
+    }
+
+    #[test]
+    fn moving_into_a_cell_the_source_lacks_writes_only_that_cell() {
+        let t = "| a | bb |\n|---|---|\n| 1 |\n| 3 | 4 |\n";
+        let e = navigate(&parse(t), Byte::new(t.find('1').unwrap()), Direction::Forward).unwrap();
+        let out = apply(t, &e);
+        assert_eq!(out, "| a | bb |\n|---|---|\n| 1 |  |\n| 3 | 4 |\n");
+        assert_eq!(out.from(e.selection.start), " |\n| 3 | 4 |\n");
+        let t = "a | b | c\n-|-|-\nx\n";
+        let e = navigate(&parse(t), Byte::new(t.find('x').unwrap()), Direction::Forward).unwrap();
+        let out = apply(t, &e);
+        assert_eq!(out, "a | b | c\n-|-|-\nx | \n");
+        let d = parse(&out);
+        assert_eq!(d.blocks.len(), 1, "still one table");
+    }
+
+    #[test]
+    fn leaving_a_row_that_typing_put_out_of_line_lines_up_the_table() {
+        let t = "| a   | b   |\n|-----|-----|\n| 1x  | 2   |\n| 3   | 4   |\n";
+        let typed = "| a   | b   |\n|-----|-----|\n| 1xyz  | 2   |\n| 3   | 4   |\n";
+        let e = navigate(&parse(typed), Byte::new(typed.find('y').unwrap()), Direction::Forward).unwrap();
+        assert_eq!(
+            apply(typed, &e),
+            "| a    | b   |\n|------|-----|\n| 1xyz | 2   |\n| 3    | 4   |\n"
+        );
+        let e = navigate(&parse(t), Byte::new(t.find('x').unwrap()), Direction::Forward).unwrap();
+        assert_eq!(e.replacement, "", "a table in line stays as it is");
     }
 
     #[test]

@@ -6,17 +6,17 @@ Diese Übersicht ist ein normales Dokument: Du kannst darin ausprobieren, links 
 
 ## Text
 
-| Ergebnis                    | Schreibweise                  | Kurzbefehl |
-|-----------------------------|-------------------------------|------------|
-| **Fett**                    | `**Fett**`                    | ⌘B         |
-| *Kursiv*                    | `*Kursiv*`                    | ⌘I         |
-| <ins>Unterstrichen</ins>    | `<ins>Unterstrichen</ins>`    | ⌘U         |
-| ~~Durchgestrichen~~         | `~~Durchgestrichen~~`         | ⇧⌘X        |
-| <mark>Textmarker</mark>     | `<mark>Textmarker</mark>`     |            |
-| `Code`                      | `` `Code` ``                  | ⌥⇧⌘C       |
-| x<sup>2</sup>               | `x<sup>2</sup>`               |            |
-| H<sub>2</sub>O              | `H<sub>2</sub>O`              |            |
-| [Link](https://example.com) | `[Link](https://example.com)` | ⌘K         |
+| Ergebnis | Schreibweise | Kurzbefehl |
+|---|---|---|
+| **Fett** | `**Fett**` | ⌘B |
+| *Kursiv* | `*Kursiv*` | ⌘I |
+| <ins>Unterstrichen</ins> | `<ins>Unterstrichen</ins>` | ⌘U |
+| ~~Durchgestrichen~~ | `~~Durchgestrichen~~` | ⇧⌘X |
+| <mark>Textmarker</mark> | `<mark>Textmarker</mark>` | |
+| `Code` | `` `Code` `` | ⌥⇧⌘C |
+| x<sup>2</sup> | `x<sup>2</sup>` | |
+| H<sub>2</sub>O | `H<sub>2</sub>O` | |
+| [Link](https://example.com) | `[Link](https://example.com)` | ⌘K |
 
 Unterstrichen, Textmarker, hoch- und tiefgestellt sind kein Markdown-Standard, sondern HTML. Nicht jeder Markdown-Viewer stellt sie dar.
 

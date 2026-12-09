@@ -154,15 +154,21 @@ impl Updater<'_> {
         self.host.invalidate(Invalidate::Text);
     }
 
-    /// Applies a source edit as one undo step. Typing edits coalesce like keystrokes in the source view.
+    /// Applies a source edit as one undo step, or with nothing to change just its selection. Typing edits coalesce like
+    /// keystrokes in the source view.
     pub(super) fn apply_edit(&self, edit: Edit, undo_name: Option<&str>, typing: bool) {
         self.host.model().change(|st| st.clear_pending());
         let range = self.host.with_text(|snap, _| {
             let text = &snap.text;
-            (edit.range.end <= text.end() && text.boundary(edit.range.start) && text.boundary(edit.range.end))
-                .then(|| to_nsrange(snap.u16_range(&edit.range)))
+            let fits = edit.range.end <= text.end() && text.boundary(edit.range.start) && text.boundary(edit.range.end);
+            fits.then(|| {
+                (
+                    to_nsrange(snap.u16_range(&edit.range)),
+                    text.at(edit.range.clone()) == edit.replacement,
+                )
+            })
         });
-        let Some(range) = range else {
+        let Some((range, unchanged)) = range else {
             self.update_now();
             return;
         };
@@ -171,7 +177,7 @@ impl Updater<'_> {
             let source = views.source;
             if typing {
                 insert_text(source, &replacement, range);
-            } else {
+            } else if !unchanged {
                 // Without this, NSTextView merges the command into the preceding typing undo step.
                 source.breakUndoCoalescing();
                 if source.shouldChangeTextInRange_replacementString(range, Some(&replacement)) {
@@ -192,6 +198,9 @@ impl Updater<'_> {
         self.update_now();
         if !self.host.panes().preview_focused() {
             self.host.panes().for_appkit().source.scrollRangeToVisible(selection);
+        } else if unchanged {
+            // Without a change the preview is not shown anew, which is what carries the selection over to it.
+            self.host.selection().place_preview_selection();
         }
     }
 

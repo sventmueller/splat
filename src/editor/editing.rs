@@ -638,10 +638,12 @@ impl Editing<'_> {
                     edit(contained(|| bridge.line_break(p)), t("Zeilenumbruch"))
                 }
                 c if c == sel!(insertTab:) => match contained(|| bridge.tab(p, Direction::Forward)).flatten() {
+                    Some(e) if st.preview_in_table(p) => PreviewCommand::Edit(e, t("Zelle wechseln")),
                     Some(e) => PreviewCommand::Edit(e, t("Einrücken")),
                     None => PreviewCommand::Handled(!st.preview_in_code(p)),
                 },
                 c if c == sel!(insertBacktab:) => match contained(|| bridge.tab(p, Direction::Backward)).flatten() {
+                    Some(e) if st.preview_in_table(p) => PreviewCommand::Edit(e, t("Zelle wechseln")),
                     Some(e) => PreviewCommand::Edit(e, t("Ausrücken")),
                     None => PreviewCommand::Handled(true),
                 },
