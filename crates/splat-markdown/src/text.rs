@@ -22,7 +22,7 @@ pub fn decode_entity(s: &str) -> Option<(Cow<'static, str>, usize)> {
         }
         let code = u32::from_str_radix(digits, radix).ok()?;
         let c = match code {
-            0 | 0xE000 => '\u{FFFD}',
+            0 => '\u{FFFD}',
             _ => char::from_u32(code).unwrap_or('\u{FFFD}'),
         };
         return Some((c.to_string().into(), end + 1));
@@ -893,6 +893,7 @@ mod tests {
         assert_eq!(decoded("&NotEqualTilde;"), Some(("≂\u{338}".into(), 15)));
         assert_eq!(decoded("&#0;"), Some(("\u{FFFD}".into(), 4)));
         assert_eq!(decoded("&#xD800;"), Some(("\u{FFFD}".into(), 8)));
+        assert_eq!(decoded("&#xE000;"), Some(("\u{E000}".into(), 8)));
         for text in [
             "&gibtsnicht;",
             "& b;",

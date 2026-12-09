@@ -3,7 +3,7 @@
 # `cargo xtask vendor fetch` downloads them again and records the new checksums. An ES module, such as
 # plantuml.js, is stored with its closing export turned into globals.
 # path	package	version	url	sha256
-resources/js/mermaid.min.js	mermaid	12.3.0	https://cdn.jsdelivr.net/npm/mermaid@12.3.0/dist/mermaid.min.js	336df803d87a38b70a01e736e666c8f7601d2ce42f5e47c8fafe5d721074b9a3
+resources/js/mermaid.min.js	mermaid	12.4.1	https://cdn.jsdelivr.net/npm/mermaid@12.4.1/dist/mermaid.min.js	9b5293fd4b93ee841010d1089147c585d2a29a7f9605070d2a0d8d3c32f90820
 resources/js/mathlive.min.js	mathlive	0.111.4	https://cdn.jsdelivr.net/npm/mathlive@0.111.4/mathlive.min.js	9967efce1bf98421748a8f3541739d700bf1c0beb6eb7f4c0765bd512ba65388
 resources/js/mathlive-fonts/KaTeX_AMS-Regular.woff2	mathlive	0.111.4	https://cdn.jsdelivr.net/npm/mathlive@0.111.4/fonts/KaTeX_AMS-Regular.woff2	0cdd387c9590a1a9f9794560022dbb59654a7d86f187aa0c81495ad42d3a7308
 resources/js/mathlive-fonts/KaTeX_Caligraphic-Bold.woff2	mathlive	0.111.4	https://cdn.jsdelivr.net/npm/mathlive@0.111.4/fonts/KaTeX_Caligraphic-Bold.woff2	de7701e42cf1f4cf0b766c03fb27977207eee2f4fd5d76fa82188406da43ea4c

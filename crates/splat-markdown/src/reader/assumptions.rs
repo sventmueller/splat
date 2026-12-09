@@ -378,7 +378,7 @@ fn character_references_need_their_semicolon_and_a_known_name() {
     let text = "&amp; &eacute; &NotEqualTilde; &#0; &#xE000; &#1114112; &bogus; &amp\n";
     assert_eq!(
         tree(text)[1],
-        "  \"& é ≂\\u{338} \u{FFFD} \u{FFFD} \u{FFFD} &bogus; &amp\" 1:1-1:68"
+        "  \"& é ≂\\u{338} \u{FFFD} \\u{e000} \u{FFFD} &bogus; &amp\" 1:1-1:68"
     );
 }
 

@@ -18,7 +18,7 @@ splat-render = { path = "crates/splat-render" }
 splat-testkit = { path = "crates/splat-testkit" }
 block2 = "0.6.2"
 caseless = "0.2"
-comrak = { version = "1.1", default-features = false }
+comrak = { version = "1.4", default-features = false }
 dispatch2 = "0.3"
 emojis = "0.9"
 encoding_rs = "0.8"

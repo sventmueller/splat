@@ -7,7 +7,7 @@ use std::ops::Range;
 
 use crate::doc::{BlockKind, Doc};
 use crate::edit::Edit;
-use crate::text::{Byte, bytes, changed, indent_len, line_end, next_line_start, offsets};
+use crate::text::{Byte, bytes, changed, indent_len, line_end, lines_with_ends, next_line_start, offsets};
 
 /// What a key holds.
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
@@ -56,28 +56,34 @@ struct Located {
     eol: &'static str,
 }
 
-/// The block as comrak finds it: it takes the first closing delimiter with a Windows line end before any other, and
-/// only `\n` and `\r\n` end a delimiter. The tree tells that there is a block, but its range ends wrongly behind a lone
-/// `\r`.
+fn is_delimiter(line: &str) -> bool {
+    line.strip_prefix(DELIMITER).is_some_and(is_blank)
+}
+
+/// The block as comrak finds it: a delimiter line, spaces and tabs allowed behind it, ended by a line end, then the
+/// next delimiter line.
 fn locate(text: &str) -> Option<Located> {
     let start = text.strip_prefix(BOM).map_or(0, |_| BOM.len_utf8());
-    let behind_opening = text[start..].strip_prefix(DELIMITER)?;
-    let eol = ["\r\n", "\n"].into_iter().find(|eol| behind_opening.starts_with(eol))?;
-    let first = start + DELIMITER.len() + eol.len();
-    let body = &text[first..];
-    let line_feed = body
-        .find("\n---\r\n")
-        .or_else(|| body.find("\n---\n"))
-        .or_else(|| body.find("\n---"))?;
-    let closing = first + line_feed + 1;
-    let closing_end = closing + DELIMITER.len();
-    let rest = &text[closing_end..];
-    (rest.is_empty() || rest.starts_with('\n') || rest.starts_with("\r\n")).then_some(Located {
-        start,
-        content: first..closing,
-        closing_end,
-        eol,
-    })
+    let mut lines = lines_with_ends(&text[start..]);
+    let (opening, eol) = lines.next()?;
+    let eol = ["\r\n", "\n", "\r"].into_iter().find(|&e| e == eol)?;
+    if !is_delimiter(opening) {
+        return None;
+    }
+    let first = start + opening.len() + eol.len();
+    let mut at = first;
+    for (line, end) in lines {
+        if is_delimiter(line) {
+            return Some(Located {
+                start,
+                content: first..at,
+                closing_end: at + line.len(),
+                eol,
+            });
+        }
+        at += line.len() + end.len();
+    }
+    None
 }
 
 fn located(doc: &Doc) -> Option<Located> {
@@ -837,17 +843,12 @@ fn write_new(key: &str, value: &Value, indent: &str, eol: &str, out: &mut String
     out.push_str(eol);
 }
 
-/// A new block at the very start, behind a byte order mark: the first closing delimiter with a Windows line end wins
-/// wherever it stands, so a document that holds one needs that line end on this one as well.
+/// A new block at the very start, behind a byte order mark, with the line end of the first line.
 fn new_block(text: &str, wanted: &[(String, Value)], selection: &Range<Byte>) -> Option<Edit> {
     let start = text.strip_prefix(BOM).map_or(0, |_| BOM.len_utf8());
     let first_line_end = text[start..].find('\n').map(|at| start + at);
     let crlf = first_line_end.is_some_and(|at| at > start && text.as_bytes()[at - 1] == b'\r');
-    let eol = if crlf || text.contains("\n---\r\n") {
-        "\r\n"
-    } else {
-        "\n"
-    };
+    let eol = if crlf { "\r\n" } else { "\n" };
     let mut block = format!("{DELIMITER}{eol}");
     for (key, value) in wanted {
         write_new(key, value, "", eol, &mut block);
@@ -1000,9 +1001,7 @@ fn rewritten(text: &str, block: &Located, entries: &[Entry], wanted: &[(String, 
         write_new(key, value, indent, block.eol, &mut out);
     }
     out.push_str(&text[at..block.content.end]);
-    // Only behind a line feed does the closing delimiter still close, and a removal can leave a lone `\r` in front of
-    // it.
-    if !out.ends_with('\n') {
+    if !out.is_empty() && !out.ends_with(['\n', '\r']) {
         out.push_str(block.eol);
     }
     out
@@ -1227,11 +1226,14 @@ mod tests {
             ("---\r\na: 1\r\n---\r\n", true),
             ("\u{FEFF}---\na: 1\n---\n", true),
             ("---\n\n---\n", true),
-            ("---\n---\n", false),
-            ("--- \na: 1\n---\n", false),
-            ("---\na: 1\n--- \n", false),
+            ("---\n---\n", true),
+            ("--- \na: 1\n---\n", true),
+            ("---\na: 1\n--- \n", true),
+            ("---\t \na: 1\n---\t", true),
             ("---\na: 1\n---x\n", false),
-            ("---\ra: 1\r---\r", false),
+            ("---\ra: 1\r---\r", true),
+            ("---", false),
+            ("---\n", false),
             (" ---\na: 1\n---\n", false),
             ("x\n---\na: 1\n---\n", false),
             ("---\na: 1\n", false),
@@ -1247,10 +1249,10 @@ mod tests {
     }
 
     #[test]
-    fn a_closing_delimiter_with_a_windows_line_end_wins_as_it_does_in_the_parser() {
+    fn the_first_closing_delimiter_ends_the_block_whatever_its_line_end() {
         let text = "---\na: 1\n---\nb\n---\r\nc\n";
         let block = read(&parse(text)).unwrap();
-        assert_eq!(text.at(block.block.clone()), "---\na: 1\n---\nb\n---");
+        assert_eq!(text.at(block.block.clone()), "---\na: 1\n---");
         assert_eq!(block.fields.len(), 1);
     }
 
@@ -1516,9 +1518,9 @@ mod tests {
     }
 
     #[test]
-    fn a_removal_leaves_the_closing_delimiter_behind_a_line_feed() {
+    fn a_removal_leaves_the_closing_delimiter_on_a_line_of_its_own() {
         let new = edited("---\na: 1\rb: 2\n---\n", &[pair("a", text_value("1"))]);
-        assert_eq!(new, "---\na: 1\r\n---\n");
+        assert_eq!(new, "---\na: 1\r---\n");
         assert_eq!(fields(&new), [pair("a", text_value("1"))]);
     }
 
@@ -1562,11 +1564,11 @@ mod tests {
     }
 
     #[test]
-    fn a_delimiter_with_a_windows_line_end_further_down_does_not_take_the_new_block_with_it() {
+    fn a_delimiter_further_down_does_not_take_the_new_block_with_it() {
         let text = "a\n\n---\r\nb\n";
         let new = edited(text, &[pair("c", text_value("1"))]);
-        assert_eq!(new, "---\r\nc: 1\r\n---\r\n\r\na\n\n---\r\nb\n");
-        assert_eq!(read(&parse(&new)).unwrap().block, bytes(0..14));
+        assert_eq!(new, "---\nc: 1\n---\n\na\n\n---\r\nb\n");
+        assert_eq!(read(&parse(&new)).unwrap().block, bytes(0..12));
     }
 
     #[test]
