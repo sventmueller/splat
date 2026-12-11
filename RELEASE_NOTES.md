@@ -1,2 +1,2 @@
-- **Footnotes while typing.** A footnote reference next to text such as `x^2[^1]: x` stays a footnote in the preview while you type, instead of showing as superscript until the document is opened again.
-- **Tables.** Tab and Return work in a table whose lower lines lack the indent or `>` of its first line, and the caret lands on its cell after Splat writes a row anew.
+- **Less memory.** When macOS runs short of memory, Splat ends the hidden renderer for formulas and diagrams (about 150 MB) at once instead of after two minutes, and typing in a formula no longer leaves a little memory behind with each keystroke.
+- **Smaller app.** Pictures are scaled with macOS's own image routines, which makes Splat some 5 MB smaller.
