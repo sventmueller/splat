@@ -3,16 +3,16 @@
   <channel>
     <title>Splat</title>
     <item>
-      <title>Splat 1.0.20</title>
-      <pubDate>Wed, 09 Dec 2026 23:05:11 +0000</pubDate>
-      <sparkle:version>1.0.20</sparkle:version>
-      <sparkle:shortVersionString>1.0.20</sparkle:shortVersionString>
+      <title>Splat 1.0.21</title>
+      <pubDate>Fri, 11 Dec 2026 09:38:03 +0000</pubDate>
+      <sparkle:version>1.0.21</sparkle:version>
+      <sparkle:shortVersionString>1.0.21</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-      <description sparkle:format="markdown"><![CDATA[- **Footnotes while typing.** A footnote reference next to text such as `x^2[^1]: x` stays a footnote in the preview while you type, instead of showing as superscript until the document is opened again.
-- **Tables.** Tab and Return work in a table whose lower lines lack the indent or `>` of its first line, and the caret lands on its cell after Splat writes a row anew.
+      <description sparkle:format="markdown"><![CDATA[- **Less memory.** When macOS runs short of memory, Splat ends the hidden renderer for formulas and diagrams (about 150 MB) at once instead of after two minutes, and typing in a formula no longer leaves a little memory behind with each keystroke.
+- **Smaller app.** Pictures are scaled with macOS's own image routines, which makes Splat some 5 MB smaller.
 
 Something wrong or missing? [Report it on GitHub](https://github.com/sventmueller/splat/issues/new/choose).]]></description>
-      <enclosure url="https://raw.githubusercontent.com/sventmueller/splat/main/dist/Splat-1.0.20.dmg" sparkle:edSignature="wgy8OXKpiiP1zX+1eSzo0FnprJU7s/QCDpRci8LNIZEIWBwXNHNenKmta1Zh5XgNv4NSzieiIDHF7INAz0wQCA==" length="14542130" type="application/octet-stream"/>
+      <enclosure url="https://raw.githubusercontent.com/sventmueller/splat/main/dist/Splat-1.0.21.dmg" sparkle:edSignature="fPWdSovPD4tN1dirXwgkGAwxZWEQJh/B2CAAZtfORD+j8qV8ITmkwHyUYBEUszKssHJf8gkDbxWsW9ZDa8+2Cg==" length="13727044" type="application/octet-stream"/>
     </item>
   </channel>
 </rss>
