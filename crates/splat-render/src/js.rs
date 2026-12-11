@@ -219,10 +219,14 @@ pub fn asks_for_nothing(viewer: &Rc<dyn Viewer>) {
     }
 }
 
-/// Frees what the shared renderer holds for documents that no longer ask for it.
+/// Frees what the shared renderer holds for documents that no longer ask for it, and its web view and web process if
+/// nothing waits to render, without waiting for `RENDERER_IDLE`; what they rendered stays.
 pub fn trim() {
     if let Some(r) = renderer_if_started() {
         r.evict(0, 0);
+        if r.idle() {
+            r.end_page();
+        }
     }
 }
 

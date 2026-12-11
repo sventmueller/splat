@@ -21,6 +21,7 @@ use objc2_foundation::{NSBundle, NSSize};
 pub mod protocol;
 mod safe_image;
 pub mod serve;
+mod vimage;
 pub mod xpc;
 
 pub use protocol::{Decoded, EXPORT_SIDE, Fit, MAX_BYTES, MAX_FILE_BYTES, SHOWN_SIDE};

@@ -318,6 +318,12 @@ pub(super) fn image_file_steps() -> Vec<Step> {
 pub(super) fn memory_steps() -> Vec<Step> {
     vec![applied(|c| {
         splat_render::images::memory_pressure_changed(true);
+        let js = crate::editor::js::idle();
+        check(
+            "while memory is short, the renderer's web view ends when nothing waits for it",
+            !js || !crate::editor::js::started(),
+            &format!("idle {js}"),
+        );
         check(
             "while memory is short, images decode smaller",
             crate::editor::picture::allowed_side() == 640,

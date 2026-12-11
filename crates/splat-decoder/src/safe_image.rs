@@ -5,13 +5,13 @@
 
 use std::sync::Arc;
 
-use fast_image_resize::{FilterType, ResizeAlg, ResizeOptions, Resizer};
 use krilla::geom::Size;
 use krilla::page::PageSettings;
 use krilla::{Document, SerializeSettings};
 use krilla_svg::{SurfaceExt, SvgSettings};
 
 use super::protocol::{Decoded, Fit, MAX_BYTES, MAX_FILE_BYTES, MAX_SIDE};
+use super::vimage;
 
 /// Pixels an SVG filter may be rasterised to.
 const MAX_PIXELS: f64 = 16_000_000.0;
@@ -42,25 +42,17 @@ pub fn decode(bytes: &[u8], fonts: Arc<usvg::fontdb::Database>, fit: Fit) -> Opt
     image.apply_orientation(orientation);
     let natural = (image.width(), image.height());
     let (width, height) = fit.pixels(f64::from(natural.0), f64::from(natural.1));
+    let alpha = image.color().has_alpha();
+    let mut image = image.into_rgba8();
     if (width, height) != natural {
-        image = scaled_down(&image, width, height)?;
+        image = vimage::scaled(image, width, height, alpha)?;
     }
-    let image = image.into_rgba8();
     Some(Decoded::Rgba {
         width: image.width(),
         height: image.height(),
         pixels: image.into_raw(),
         natural,
     })
-}
-
-/// The image at `width` × `height`, bilinear as `image`'s Triangle filter, whose resizing without the processor's vector
-/// instructions took two thirds of the time of a camera photo.
-fn scaled_down(image: &image::DynamicImage, width: u32, height: u32) -> Option<image::DynamicImage> {
-    let mut scaled = image::DynamicImage::new(width, height, image.color());
-    let options = ResizeOptions::new().resize_alg(ResizeAlg::Convolution(FilterType::Bilinear));
-    Resizer::new().resize(image, &mut scaled, &options).ok()?;
-    Some(scaled)
 }
 
 /// Converts an SVG without reading any file it references; embedded images may only be PNG or SVG, which are
@@ -387,6 +379,16 @@ mod tests {
         }));
         let pixels = scaled(halves);
         assert!(near(&pixels[..4], [0, 0, 0, 255]) && near(&pixels[296 * 4..300 * 4], [255, 255, 255, 255]));
+        let beside_transparent_black = D::ImageRgba8(ImageBuffer::from_fn(3000, 20, |x, _| {
+            Rgba(if x < 1500 { [255; 4] } else { [0; 4] })
+        }));
+        let pixels = scaled(beside_transparent_black);
+        let edge = pixels.as_chunks::<4>().0.iter().filter(|pixel| pixel[3] > 0);
+        assert!(
+            edge.clone().all(|pixel| pixel[..3].iter().all(|&c| c >= 250)),
+            "no dark fringe: {:?}",
+            edge.collect::<Vec<_>>()
+        );
     }
 
     #[test]

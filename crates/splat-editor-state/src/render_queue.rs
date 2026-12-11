@@ -120,6 +120,7 @@ impl<K: Clone + Eq + Hash, V: Clone> RenderQueue<K, V> {
             waiting,
             wanted,
             pending,
+            used,
             ..
         } = self;
         for queue in waiting.values_mut() {
@@ -127,6 +128,7 @@ impl<K: Clone + Eq + Hash, V: Clone> RenderQueue<K, V> {
                 let keep = wanted.values().any(|keys| keys.contains(key));
                 if !keep {
                     pending.remove(key);
+                    used.remove(key);
                 }
                 keep
             });
@@ -143,6 +145,7 @@ impl<K: Clone + Eq + Hash, V: Clone> RenderQueue<K, V> {
                 Some(other) => self.enqueue(other, key),
                 None => {
                     self.pending.remove(&key);
+                    self.used.remove(&key);
                 }
             }
         }
@@ -254,6 +257,7 @@ impl<K: Clone + Eq + Hash, V: Clone> RenderQueue<K, V> {
                 None => {
                     self.pending.remove(&key);
                     self.retried.remove(&key);
+                    self.used.remove(&key);
                 }
             }
         }
@@ -362,6 +366,35 @@ mod tests {
         );
         assert!(q.idle());
         assert_eq!(q.rendered(&"a"), Some(&1));
+    }
+
+    /// Each keystroke in a formula asks for a key of its own, most of which nobody wants by the time the page is free.
+    #[test]
+    fn keys_given_up_before_they_rendered_leave_nothing_behind() {
+        let mut q = ready();
+        q.request(ONE, vec!["a"]);
+        let (_, job) = q.next().unwrap();
+        q.request(ONE, vec!["a", "ab"]);
+        q.request(ONE, vec!["a", "abc"]);
+        q.request(OTHER, vec!["x"]);
+        q.forget(OTHER);
+        q.request(ONE, vec![]);
+        assert!(q.timed_out(job));
+        q.lost_page();
+        assert!(q.used.is_empty() && q.pending.is_empty(), "{:?}", q.used.keys());
+        q.page_ready();
+        q.request(ONE, vec!["b"]);
+        let (key, _) = q.next().unwrap();
+        q.release(&key);
+        q.store(key, Some(1));
+        q.request(ONE, vec![]);
+        assert_eq!(
+            q.used.keys().collect::<Vec<_>>(),
+            [&"b"],
+            "what rendered stays until it is evicted"
+        );
+        assert_eq!(q.evict(0, 0), ["b"]);
+        assert!(q.used.is_empty());
     }
 
     #[test]

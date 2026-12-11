@@ -7,16 +7,33 @@
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
-static TEXTS: OnceLock<HashMap<String, &'static str>> = OnceLock::new();
+static TEXTS: OnceLock<HashMap<&'static str, &'static str>> = OnceLock::new();
 
 /// Makes the entries of a `.strings` file the interface texts; only the first call counts.
 pub fn install(strings_file: &str) {
-    TEXTS.get_or_init(|| {
-        parse(strings_file)
-            .into_iter()
-            .map(|(k, v)| (k, &*Box::leak(v.into_boxed_str())))
-            .collect()
-    });
+    TEXTS.get_or_init(|| table(parse(strings_file), |all| Box::leak(all.into_boxed_str())));
+}
+
+/// The entries as a map into one block of text, which `keep` makes last: one allocation for all of them instead of two
+/// for each.
+fn table<'a>(entries: Vec<(String, String)>, keep: impl FnOnce(String) -> &'a str) -> HashMap<&'a str, &'a str> {
+    let mut all = String::with_capacity(entries.iter().map(|(k, v)| k.len() + v.len()).sum());
+    let mut ends = Vec::with_capacity(entries.len());
+    for (key, value) in &entries {
+        all.push_str(key);
+        let key_end = all.len();
+        all.push_str(value);
+        ends.push((key_end, all.len()));
+    }
+    drop(entries);
+    let all = keep(all);
+    let mut start = 0;
+    let mut texts = HashMap::with_capacity(ends.len());
+    for (key_end, end) in ends {
+        texts.insert(&all[start..key_end], &all[key_end..end]);
+        start = end;
+    }
+    texts
 }
 
 /// The text for `key` in the interface language; the key itself before `install`.
@@ -86,6 +103,20 @@ mod tests {
                 ("x".to_string(), "y".to_string())
             ]
         );
+    }
+
+    #[test]
+    fn the_table_maps_each_key_to_its_value_and_a_repeated_key_to_its_last() {
+        let entries = parse("\"A\" = \"1\";\n\"\" = \"leer\";\n\"B\" = \"\";\n\"A\" = \"2\";\n\"ü\" = \"ö\";\n");
+        let texts = table(entries, |all| {
+            assert_eq!(all, "A1leerBA2üö");
+            &*Box::leak(all.into_boxed_str())
+        });
+        assert_eq!(texts.len(), 4);
+        assert_eq!(texts.get("A"), Some(&"2"));
+        assert_eq!(texts.get(""), Some(&"leer"));
+        assert_eq!(texts.get("B"), Some(&""));
+        assert_eq!(texts.get("ü"), Some(&"ö"));
     }
 
     #[test]

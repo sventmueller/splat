@@ -2,14 +2,13 @@
 //! containers, and the changed part of an edit.
 
 use std::borrow::Cow;
-use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::OnceLock;
 
 /// What the character reference at the start of `s` stands for and how long it is, by the rules comrak parses text
 /// with: only references ending in `;` count, unknown names stay text, and impossible numbers become U+FFFD.
 pub fn decode_entity(s: &str) -> Option<(Cow<'static, str>, usize)> {
-    static NAMED: OnceLock<HashMap<&'static str, &'static str>> = OnceLock::new();
+    static NAMED: OnceLock<Box<[(&'static str, &'static str)]>> = OnceLock::new();
     let end = s[..s.floor_char_boundary(40)].find(';')?;
     let name = s.strip_prefix('&')?.get(..end - 1)?;
     if let Some(number) = name.strip_prefix('#') {
@@ -28,12 +27,16 @@ pub fn decode_entity(s: &str) -> Option<(Cow<'static, str>, usize)> {
         return Some((c.to_string().into(), end + 1));
     }
     let named = NAMED.get_or_init(|| {
-        entities::ENTITIES
+        let mut named: Vec<_> = entities::ENTITIES
             .iter()
             .filter_map(|e| Some((e.entity.strip_prefix('&')?.strip_suffix(';')?, e.characters)))
-            .collect()
+            .collect();
+        named.sort_unstable_by_key(|(name, _)| *name);
+        named.dedup_by_key(|(name, _)| *name);
+        named.into_boxed_slice()
     });
-    named.get(name).map(|c| (Cow::Borrowed(*c), end + 1))
+    let at = named.binary_search_by_key(&name, |(name, _)| name).ok()?;
+    Some((Cow::Borrowed(named[at].1), end + 1))
 }
 
 /// Defines an offset type counted in one unit, which no other offset type mixes with.
@@ -906,6 +909,17 @@ mod tests {
         ] {
             assert_eq!(decoded(text), None, "{text}");
         }
+        let named: Vec<_> = entities::ENTITIES.iter().filter(|e| e.entity.ends_with(';')).collect();
+        assert!(named.len() > 2000);
+        for e in named {
+            assert_eq!(
+                decode_entity(e.entity),
+                Some((e.characters.into(), e.entity.len())),
+                "{}",
+                e.entity
+            );
+        }
+        assert_eq!(decoded("&Eacute;"), Some(("É".into(), 8)), "names keep their case");
     }
 
     #[test]
