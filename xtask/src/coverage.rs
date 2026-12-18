@@ -89,6 +89,7 @@ pub(crate) fn coverage(library: bool) -> Result<(), String> {
         let (key, value) = line.trim_start_matches("export ").split_once('=')?;
         Some((key.to_string(), value.trim_matches('\'').to_string()))
     }));
+    env.push(("CARGO_INCREMENTAL".into(), "0".into()));
     run(cargo(&["llvm-cov", "clean", "--workspace"], &env))?;
     for entry in fs::read_dir(&target).into_iter().flatten().flatten() {
         if entry.path().extension().is_some_and(|e| e == "partial") {
@@ -128,6 +129,7 @@ pub(crate) fn coverage(library: bool) -> Result<(), String> {
         );
     }
     if shortfalls.is_empty() {
+        let _ = fs::write(target.join(".measurement-complete"), []);
         Ok(())
     } else {
         Err(format!("coverage below the floor: {}", shortfalls.join(", ")))

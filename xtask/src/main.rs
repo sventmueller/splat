@@ -84,6 +84,13 @@ fn main() -> ExitCode {
         Some("coverage") => coverage(args.iter().any(|a| a == "--library")),
         _ => Err(USAGE.into()),
     };
+    // Notify a local cache manager without making the build depend on it.
+    if matches!(args.first().map(String::as_str), Some("coverage" | "deploy" | "release" | "ci" | "dmg" | "appstore"))
+        && let Some(home) = std::env::home_dir()
+        && home.join(".cargo/svenos/cargo_build_gc.py").is_file()
+    {
+        let _ = std::fs::File::create(home.join("Library/Caches/svenos-cargo/request"));
+    }
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
