@@ -5,6 +5,7 @@ mod app_store;
 mod assets;
 mod bundle;
 mod coverage;
+mod job_build;
 mod licenses;
 mod packing;
 mod release;
@@ -85,8 +86,10 @@ fn main() -> ExitCode {
         _ => Err(USAGE.into()),
     };
     // Notify a local cache manager without making the build depend on it.
-    if matches!(args.first().map(String::as_str), Some("coverage" | "deploy" | "release" | "ci" | "dmg" | "appstore"))
-        && let Some(home) = std::env::home_dir()
+    if matches!(
+        args.first().map(String::as_str),
+        Some("coverage" | "deploy" | "release" | "ci" | "dmg" | "appstore")
+    ) && let Some(home) = std::env::home_dir()
         && home.join(".cargo/svenos/cargo_build_gc.py").is_file()
     {
         let _ = std::fs::File::create(home.join("Library/Caches/svenos-cargo/request"));

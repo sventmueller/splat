@@ -52,7 +52,10 @@ pub(crate) const LIBRARY: [&str; 9] = [
 /// target/coverage, so measuring code never reaches target/release and a disk image.
 pub(crate) fn coverage(library: bool) -> Result<(), String> {
     let root = root();
-    let target = root.join("target/coverage");
+    let out = root.join("target/coverage");
+    files::create_dir_all(&out)?;
+    let build = crate::job_build::BuildDirectory::new(root.join("target/coverage-build"))?;
+    let target = build.path();
     // cargo-llvm-cov finds the measured programs only in the target dir, so a build dir set elsewhere in a cargo config
     // would leave it with no measurements.
     let mut env = vec![
@@ -90,12 +93,6 @@ pub(crate) fn coverage(library: bool) -> Result<(), String> {
         Some((key.to_string(), value.trim_matches('\'').to_string()))
     }));
     env.push(("CARGO_INCREMENTAL".into(), "0".into()));
-    run(cargo(&["llvm-cov", "clean", "--workspace"], &env))?;
-    for entry in fs::read_dir(&target).into_iter().flatten().flatten() {
-        if entry.path().extension().is_some_and(|e| e == "partial") {
-            let _ = fs::remove_file(entry.path());
-        }
-    }
     run(cargo(&["test", "--release", "--workspace"], &env))?;
     if !library {
         let _ = fs::remove_dir_all(crate::selftest::skipped_dir());
@@ -104,7 +101,7 @@ pub(crate) fn coverage(library: bool) -> Result<(), String> {
             run(cargo(&args, &env))?;
         }
     }
-    let lcov = target.join("lcov.info");
+    let lcov = out.join("lcov.info");
     let lcov_path = lcov.to_str().ok_or("target path is not UTF-8")?;
     run(cargo(
         &[
@@ -129,7 +126,6 @@ pub(crate) fn coverage(library: bool) -> Result<(), String> {
         );
     }
     if shortfalls.is_empty() {
-        let _ = fs::write(target.join(".measurement-complete"), []);
         Ok(())
     } else {
         Err(format!("coverage below the floor: {}", shortfalls.join(", ")))
