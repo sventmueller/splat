@@ -2,6 +2,8 @@
 /dist/symbols/
 .DS_Store
 /.playwright-mcp/
+/.claude/settings.local.json
+/.claude/worktrees/
 
 # Signing material: the Developer ID key lives in the keychain and its backup in a password manager.
 *.p12

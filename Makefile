@@ -58,9 +58,9 @@ coverage: ## Line coverage of all tests and selftests; fails below 84 % in a mod
 coverage-library: ## The modules without a window, measured by cargo test alone, as in CI; fails below 90 % in a module or 97 % overall
 	cargo xtask coverage --library
 
-bench: ## Open, type and scroll timings: make bench FILE=<file.md>
-	@test -n "$(FILE)" || { echo "usage: make bench FILE=<file.md>"; exit 2; } $(if $(KEYSTROKE_MS),--keystroke-ms $(KEYSTROKE_MS))
-	cargo xtask selftest bench "$(FILE)"
+bench: ## Open, type and scroll timings: make bench FILE=<file.md>; KEYSTROKE_MS=<n> fails when the fastest keystroke takes longer
+	@test -n "$(FILE)" || { echo "usage: make bench FILE=<file.md>"; exit 2; }
+	cargo xtask selftest bench "$(FILE)" $(if $(KEYSTROKE_MS),--keystroke-ms $(KEYSTROKE_MS))
 
 profile: ## The bench with a call tree of the whole run in target/selftest/profile.txt: make profile FILE=<file.md>
 	@test -n "$(FILE)" || { echo "usage: make profile FILE=<file.md>"; exit 2; }
