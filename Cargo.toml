@@ -24,8 +24,9 @@ emojis = "0.9"
 encoding_rs = "0.8"
 entities = "1"
 image = { version = "0.25", default-features = false }
-krilla = "0.8"
-krilla-svg = "0.8"
+# The commit that takes usvg 0.51, without the unmaintained rustybuzz and ttf-parser; no release has it yet.
+krilla = { git = "https://github.com/LaurenzV/krilla", rev = "8b288fdbc79a672290dbe133789a09bb86d6a87e" }
+krilla-svg = { git = "https://github.com/LaurenzV/krilla", rev = "8b288fdbc79a672290dbe133789a09bb86d6a87e" }
 libc = "0.2"
 miniz_oxide = "0.9"
 objc2 = "0.6.5"
@@ -39,7 +40,7 @@ roxmltree = "0.21"
 syn = { version = "3", default-features = false }
 unicode-normalization = "0.1"
 unicode-width = "0.2"
-usvg = "0.47"
+usvg = "0.51"
 
 [workspace.package]
 version = "1.0.21"

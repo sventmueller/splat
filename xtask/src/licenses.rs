@@ -53,6 +53,8 @@ struct Crate {
     name: String,
     version: String,
     path: Option<PathBuf>,
+    /// The start of the commit a crate from a Git repository is taken from.
+    commit: Option<String>,
     license: String,
     repository: String,
 }
@@ -68,15 +70,17 @@ fn parse_crate(line: &str) -> Option<Crate> {
         .next()
         .filter(|v| v.starts_with(|c: char| c.is_ascii_digit()))?
         .to_string();
-    let path = rest
-        .next()
-        .and_then(|p| p.strip_prefix('(')?.strip_suffix(')'))
-        .filter(|p| p.starts_with('/'))
-        .map(PathBuf::from);
+    let origin = rest.next().and_then(|p| p.strip_prefix('(')?.strip_suffix(')'));
+    let path = origin.filter(|p| p.starts_with('/')).map(PathBuf::from);
+    let commit = origin
+        .filter(|o| o.starts_with("https://"))
+        .and_then(|o| o.rsplit_once('#'))
+        .map(|(_, commit)| commit.to_string());
     Some(Crate {
         name: name.to_string(),
         version,
         path,
+        commit,
         license,
         repository,
     })
@@ -109,7 +113,7 @@ fn crates(root: &Path) -> Result<Vec<Crate>, String> {
     Ok(found.into_iter().filter(|c| !own(c)).collect())
 }
 
-/// Where cargo unpacked a crate from the registry, or the folder of a path dependency.
+/// Where cargo unpacked a crate from the registry or checked it out from Git, or the folder of a path dependency.
 fn source(c: &Crate) -> Result<PathBuf, String> {
     if let Some(path) = &c.path {
         return Ok(path.clone());
@@ -118,12 +122,39 @@ fn source(c: &Crate) -> Result<PathBuf, String> {
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|home| Path::new(&home).join(".cargo")))
         .ok_or("neither CARGO_HOME nor HOME is set")?;
+    if let Some(commit) = &c.commit {
+        return checked_out(&home.join("git/checkouts"), &c.name, commit)?
+            .ok_or_else(|| format!("{} {}: no checkout of {commit}", c.name, c.version));
+    }
     let registries = home.join("registry/src");
     files::read_dir(&registries)?
         .flatten()
         .map(|registry| registry.path().join(format!("{}-{}", c.name, c.version)))
         .find(|dir| dir.is_dir())
         .ok_or_else(|| format!("{} {}: no source in {}", c.name, c.version, registries.display()))
+}
+
+/// The folder of crate `name` at `commit` in cargo's `checkouts`, which lie at `<repository>-<hash>/<start of the commit>`:
+/// the checkout itself or, in a workspace, the crate's folder in `crates`.
+fn checked_out(checkouts: &Path, name: &str, commit: &str) -> Result<Option<PathBuf>, String> {
+    let package = format!("name = \"{name}\"");
+    for repository in files::read_dir(checkouts)?.flatten().filter(|e| e.path().is_dir()) {
+        for checkout in files::read_dir(repository.path())?.flatten() {
+            let start = checkout.file_name().to_string_lossy().into_owned();
+            if start.is_empty() || !(commit.starts_with(&start) || start.starts_with(commit)) {
+                continue;
+            }
+            let root = checkout.path();
+            let found = [root.join("crates").join(name), root].into_iter().find(|dir| {
+                std::fs::read_to_string(dir.join("Cargo.toml"))
+                    .is_ok_and(|manifest| manifest.lines().any(|line| line.trim() == package))
+            });
+            if found.is_some() {
+                return Ok(found);
+            }
+        }
+    }
+    Ok(None)
 }
 
 /// The licenses a crate is used under: the preferred one of each set of alternatives in its SPDX expression, and every
@@ -355,7 +386,30 @@ mod tests {
         );
         let own = parse_crate("splat-markdown v0.0.0 (/r/crates/splat-markdown)|MIT OR Apache-2.0|").unwrap();
         assert_eq!(own.path, Some(PathBuf::from("/r/crates/splat-markdown")));
+        let git = parse_crate("krilla v0.8.2 (https://github.com/x/krilla?rev=8b288fdbc7#8b288fdb)|MIT|").unwrap();
+        assert_eq!((git.path, git.commit.as_deref()), (None, Some("8b288fdb")));
         assert!(parse_crate("no version|MIT|").is_none() && parse_crate("objc2").is_none());
+    }
+
+    #[test]
+    fn a_crate_from_git_is_found_at_its_commit_alone_or_in_a_workspace() {
+        let dir = std::env::temp_dir().join(format!("splat-xtask-checkouts-{}", std::process::id()));
+        let crate_at = |folder: &str, name: &str| {
+            std::fs::create_dir_all(dir.join(folder)).unwrap();
+            std::fs::write(
+                dir.join(folder).join("Cargo.toml"),
+                format!("[package]\nname = \"{name}\"\n"),
+            )
+            .unwrap();
+        };
+        crate_at("one-0a/1aa52ae", "one");
+        crate_at("one-0a/2bb52ae", "one");
+        crate_at("many-0b/8b288fd/crates/two", "two");
+        let found = |name, commit| checked_out(&dir, name, commit).unwrap();
+        assert_eq!(found("one", "2bb52ae5"), Some(dir.join("one-0a/2bb52ae")));
+        assert_eq!(found("two", "8b288fdb"), Some(dir.join("many-0b/8b288fd/crates/two")));
+        assert_eq!(found("two", "1aa52ae5"), None);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

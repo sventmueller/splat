@@ -75,6 +75,13 @@ fn fonts() -> Arc<fontdb::Database> {
             for id in placeholders {
                 db.remove_face(id);
             }
+            let faces: Vec<_> = db.faces().map(|f| f.id).collect();
+            for id in faces {
+                // usvg copies a font that is not shared whole for every text, and the one for emoji has almost 200 MB.
+                // SAFETY: Only a font file cut short while in use could crash this service, which holds no document and is
+                // started again for the next request.
+                unsafe { db.make_shared_face_data(id) };
+            }
             Arc::new(db)
         })
         .clone()

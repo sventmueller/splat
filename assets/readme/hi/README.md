@@ -580,7 +580,7 @@ Splat कई मेगाबाइट के दस्तावेज़ों �
 | [comrak](https://github.com/kivikakk/comrak) | 1.4 | Markdown पार्सर | BSD-2-Clause |
 | [objc2](https://github.com/madsmtm/objc2), objc2-foundation, block2 | 0.6 / 0.3 | Objective-C रनटाइम, Foundation, ब्लॉक | MIT |
 | objc2-app-kit, objc2-web-kit, dispatch2 | 0.3 | AppKit, WebKit और Grand Central Dispatch बाइंडिंग | Zlib, Apache-2.0 या MIT |
-| [krilla](https://github.com/LaurenzV/krilla), krilla-svg, [usvg](https://github.com/linebender/resvg) | 0.8 / 0.47 | सूत्र और SVG इमेज वेक्टर PDF के रूप में | MIT या Apache-2.0 |
+| [krilla](https://github.com/LaurenzV/krilla), krilla-svg, [usvg](https://github.com/linebender/resvg) | 0.8 / 0.51 | सूत्र और SVG इमेज वेक्टर PDF के रूप में | MIT या Apache-2.0 |
 | [image](https://github.com/image-rs/image) | 0.25 | PNG, JPEG, GIF, WebP और BMP डिकोड करना | MIT या Apache-2.0 |
 | [unicode-width](https://github.com/unicode-rs/unicode-width) | 0.2 | टेबल कॉलम अलाइन करना | MIT या Apache-2.0 |
 | [entities](https://github.com/p-jackson/entities) | 1 | HTML कैरेक्टर रेफ़रेंस के नाम | MIT |

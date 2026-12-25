@@ -5,16 +5,18 @@
 
 use std::sync::Arc;
 
-use krilla::geom::Size;
+use krilla::geom::{Rect, Size};
 use krilla::page::PageSettings;
 use krilla::{Document, SerializeSettings};
-use krilla_svg::{SurfaceExt, SvgSettings};
+use krilla_svg::{FilterSettings, SurfaceExt, SvgSettings};
 
 use super::protocol::{Decoded, Fit, MAX_BYTES, MAX_FILE_BYTES, MAX_SIDE};
 use super::vimage;
 
 /// Pixels an SVG filter may be rasterised to.
 const MAX_PIXELS: f64 = 16_000_000.0;
+/// The resolution at which krilla-svg draws a filter with one pixel per unit.
+const POINTS_PER_INCH: f32 = 72.0;
 /// Memory an image may decode to.
 const MAX_DECODED_BYTES: u64 = 512 << 20;
 
@@ -71,17 +73,25 @@ fn convert(svg: &str, fonts: Arc<usvg::fontdb::Database>, embed_text: bool) -> O
     if svg.len() > MAX_BYTES {
         return None;
     }
-    let tree = usvg::Tree::from_str(svg, &options(fonts)).ok()?;
+    let tree = parse(svg, fonts)?;
     let settings = SvgSettings {
         embed_text,
-        filter_scale: filter_scale(&tree)?,
+        filter: FilterSettings {
+            dpi: filter_scale(&tree)? * POINTS_PER_INCH,
+            max_size: None,
+        },
     };
     let size = Size::from_wh(tree.size().width(), tree.size().height())?;
     let mut document = Document::new_with(SerializeSettings {
         render_svg_glyph_fn: krilla_svg::render_svg_glyph,
         ..SerializeSettings::default()
     });
-    let mut page = document.start_page_with(PageSettings::new(size));
+    let mut page = document.start_page_with(PageSettings::new(Rect::from_xywh(
+        0.0,
+        0.0,
+        size.width(),
+        size.height(),
+    )?));
     let mut surface = page.surface();
     surface.draw_svg(&tree, size, settings)?;
     surface.finish();
@@ -89,19 +99,20 @@ fn convert(svg: &str, fonts: Arc<usvg::fontdb::Database>, embed_text: bool) -> O
     document.finish().ok()
 }
 
-fn options(fonts: Arc<usvg::fontdb::Database>) -> usvg::Options<'static> {
-    usvg::Options {
-        fontdb: fonts,
-        image_href_resolver: usvg::ImageHrefResolver {
-            resolve_data: Box::new(|mime, data, options| match mime {
+fn parse(svg: &str, fonts: Arc<usvg::fontdb::Database>) -> Option<usvg::Tree> {
+    let fonts = usvg::FontdbResolver::new(move || fonts);
+    let resolvers = usvg::Resolvers {
+        font: &fonts,
+        image_href: usvg::ImageHrefResolver {
+            resolve_data: Box::new(|mime, data, options, resolvers| match mime {
                 "image/png" => png_fits_in_memory(&data).then_some(usvg::ImageKind::PNG(data)),
-                "image/svg+xml" => (usvg::ImageHrefResolver::default_data_resolver())(mime, data, options),
+                "image/svg+xml" => (usvg::ImageHrefResolver::default_data_resolver())(mime, data, options, resolvers),
                 _ => None,
             }),
-            resolve_string: Box::new(|_, _| None),
+            resolve_string: Box::new(|_, _, _| None),
         },
-        ..usvg::Options::default()
-    }
+    };
+    usvg::Tree::from_str(svg, &usvg::Options::default(), &resolvers).ok()
 }
 
 /// krilla decodes an embedded PNG without a limit, and a few megabytes can unpack to many gigabytes.
@@ -164,7 +175,7 @@ mod tests {
             png.display(),
             png.display()
         );
-        let tree = usvg::Tree::from_str(&svg, &options(fonts())).unwrap();
+        let tree = parse(&svg, fonts()).unwrap();
         assert!(!tree.root().has_children(), "a local image was read");
         assert!(svg_to_pdf(&svg, fonts()).is_some());
         let _ = std::fs::remove_dir_all(&dir);
@@ -239,7 +250,7 @@ mod tests {
         let directly = |side| image(data_url("image/png", &png_claiming(side)));
         let nested = |side| image(data_url("image/svg+xml", svg_with(&directly(side)).as_bytes()));
         let drawn = |content: String| {
-            let tree = usvg::Tree::from_str(&svg_with(&content), &options(fonts())).unwrap();
+            let tree = parse(&svg_with(&content), fonts()).unwrap();
             holds_a_png(tree.root())
         };
         assert!(drawn(directly(2)), "a small image stays");

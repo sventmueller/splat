@@ -580,7 +580,7 @@ Bygning, test, kodens opbygning og de regler, den følger, er beskrevet i [docs/
 | [comrak](https://github.com/kivikakk/comrak) | 1.4 | Markdown-parser | BSD-2-Clause |
 | [objc2](https://github.com/madsmtm/objc2), objc2-foundation, block2 | 0.6 / 0.3 | Objective-C-runtime, Foundation, blokke | MIT |
 | objc2-app-kit, objc2-web-kit, dispatch2 | 0.3 | bindinger til AppKit, WebKit og Grand Central Dispatch | Zlib, Apache-2.0 eller MIT |
-| [krilla](https://github.com/LaurenzV/krilla), krilla-svg, [usvg](https://github.com/linebender/resvg) | 0.8 / 0.47 | formler og SVG-billeder som vektor-PDF | MIT eller Apache-2.0 |
+| [krilla](https://github.com/LaurenzV/krilla), krilla-svg, [usvg](https://github.com/linebender/resvg) | 0.8 / 0.51 | formler og SVG-billeder som vektor-PDF | MIT eller Apache-2.0 |
 | [image](https://github.com/image-rs/image) | 0.25 | afkodning af PNG, JPEG, GIF, WebP og BMP | MIT eller Apache-2.0 |
 | [unicode-width](https://github.com/unicode-rs/unicode-width) | 0.2 | justering af tabelkolonner | MIT eller Apache-2.0 |
 | [entities](https://github.com/p-jackson/entities) | 1 | navnene på HTML-tegnreferencer | MIT |
