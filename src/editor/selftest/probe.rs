@@ -1002,6 +1002,15 @@ const FORMULA_PACKAGES: &str = "const render = (tex) => renderMath(tex, false, '
     const long = await render('x+'.repeat(300) + 'x'); \
     return [chemistry.svg.includes('<text'), required.error, broken.w < 10, long.w > 400].join(' / ');";
 
+/// Mermaid leaves labels empty, or shows them as written, when a part of it does not load or the page does not put its
+/// HTML labels in.
+const DIAGRAM_PARTS: &str = "const out = document.getElementById('out'); \
+    const draw = async (code) => { const { error } = await renderMermaid(code, false); return error ?? ''; }; \
+    const html = await draw('flowchart LR\\n A[\"<u>eins</u>\"] --> B[zwei]'); \
+    const labels = [out.querySelector('foreignObject u')?.textContent, out.textContent.includes('zwei')]; \
+    const math = await draw('flowchart LR\\n A[\"$$x^2$$\"] --> B'); \
+    return [html, ...labels, math, out.textContent.includes('$$')].join(' / ');";
+
 /// The lines of a table without content, in both colors of the renderer, and a formula that is an error.
 const FORMULA_STYLES: &str = "const svg = async (tex, color) => (await renderMath(tex, false, color)).svg; \
     const table = '\\\\begin{array}{|c|}\\\\hline\\\\phantom{x}\\\\\\\\\\\\hline\\\\end{array}'; \
@@ -1231,6 +1240,14 @@ fn formula_packages(mtm: MainThreadMarker) {
     let name = "a formula finds its packages and fonts in the app and stays one picture";
     ask(&js::renderer(mtm).web(), name, FORMULA_PACKAGES, move |text| {
         check(name, text == "false /  / true / true", &text);
+        diagram_parts(mtm);
+    });
+}
+
+fn diagram_parts(mtm: MainThreadMarker) {
+    let name = "a Mermaid diagram shows its labels, also in HTML and with formulas";
+    ask(&js::renderer(mtm).web(), name, DIAGRAM_PARTS, move |text| {
+        check(name, text == " / eins / true /  / false", &text);
         formulas_stand_alone(mtm);
     });
 }

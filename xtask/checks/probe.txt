@@ -5,6 +5,7 @@ a Gantt chart is undone in one step
 a Gantt chart writes exactly its text
 a Graphviz diagram renders
 a Mermaid diagram renders
+a Mermaid diagram shows its labels, also in HTML and with formulas
 a PlantUML diagram renders
 a bulleted list is undone in one step
 a bulleted list writes exactly its text

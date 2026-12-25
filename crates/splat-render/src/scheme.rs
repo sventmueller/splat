@@ -147,7 +147,7 @@ fn kind(path: &str) -> Kind {
         .map(str::to_ascii_lowercase);
     let (mime, text) = match extension.as_deref() {
         Some("html") => ("text/html", true),
-        Some("js") => ("text/javascript", true),
+        Some("js" | "mjs") => ("text/javascript", true),
         Some("css") => ("text/css", true),
         Some("json") => ("application/json", true),
         Some("svg") => ("image/svg+xml", true),
@@ -386,6 +386,7 @@ mod tests {
         let mime = |path: &str| (kind(path).mime, kind(path).text);
         assert_eq!(mime("/render.html"), ("text/html", true));
         assert_eq!(mime("/js/mermaid.min.js"), ("text/javascript", true));
+        assert_eq!(mime("/js/mermaid/mermaid-max.esm.min.mjs"), ("text/javascript", true));
         assert_eq!(mime("/style.CSS"), ("text/css", true));
         assert_eq!(mime("/data.json"), ("application/json", true));
         assert_eq!(mime("/picture.svg"), ("image/svg+xml", true));

@@ -1,0 +1,1 @@
+import{W as o}from"./chunk-GQEXUVA3.mjs";function i(r){let e=r.themeVariables,n=new Set;if(typeof e!="object"||e===null)return n;for(let[s,t]of Object.entries(e))typeof t=="string"&&o(t)!==void 0&&n.add(s);return n}export{i as a};

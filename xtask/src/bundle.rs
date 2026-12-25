@@ -11,9 +11,9 @@ use crate::*;
 pub(crate) const SIGNING_IDENTITY: &str = "Splat Local Signing";
 
 /// Sparkle, the update framework release builds carry, from its GitHub release; the checksum pins the archive.
-pub(crate) const SPARKLE_VERSION: &str = "2.10.1";
+pub(crate) const SPARKLE_VERSION: &str = "2.11.1";
 
-pub(crate) const SPARKLE_SHA256: &str = "1a856d2a9edb8e628de88121d7be04cf0e2167f8641650b78fca00b14244cf27";
+pub(crate) const SPARKLE_SHA256: &str = "d1ab0b72bb04127d1bc3c530a65521a69399149c772d18937e4b5a18a73ade98";
 
 /// Public half of the EdDSA key that signs updates. Sparkle's `generate_keys` keeps the private half in the login
 /// keychain; installed copies accept only updates signed with it, so losing it ends updates for them.

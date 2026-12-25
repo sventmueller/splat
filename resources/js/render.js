@@ -1,4 +1,4 @@
-// The libraries load with the first formula or diagram: together they are 14 MB of script, which documents
+// The libraries load with the first formula or diagram: together they are 15 MB of script, which documents
 // without formulas or diagrams never need.
 const loading = {};
 function load(src) {
@@ -97,23 +97,26 @@ async function renderMath(tex, display, color, macros) {
 
 let counter = 0;
 async function renderMermaid(code, dark) {
-  await load("js/mermaid.min.js");
+  const { default: mermaid } = await import("./mermaid/mermaid-max.esm.min.mjs");
   mermaid.initialize({
     startOnLoad: false,
     securityLevel: "strict",
-    theme: dark ? "dark" : "default",
+    // The looks of `default` and `dark` before Mermaid 13.
+    theme: dark ? "classic-dark" : "classic",
+    htmlLabels: true,
     fontFamily: "-apple-system, 'Helvetica Neue', sans-serif",
   });
   const out = document.getElementById("out");
   out.innerHTML = "";
-  let svg;
+  let picture;
   try {
-    ({ svg } = await mermaid.render("splat" + ++counter, code));
+    picture = await mermaid.render("splat" + ++counter, code);
   } catch (e) {
-    document.getElementById("dsplat" + counter)?.remove();
     return { error: String(e && e.message ? e.message : e) };
   }
-  out.innerHTML = svg;
+  out.innerHTML = picture.svg;
+  // The SVG text holds only placeholders for labels in HTML; this puts the labels in.
+  picture.bindFunctions?.(out);
   const el = out.querySelector("svg");
   const box = el.viewBox.baseVal;
   el.style.maxWidth = "none";
