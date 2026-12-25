@@ -2,6 +2,7 @@
 //! is decoded in the decoding service.
 
 use std::cell::RefCell;
+use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -29,16 +30,56 @@ struct Remote {
     images: HashMap<String, Stored>,
     /// The most pixels the documents asked for of each picture, read when its decode begins.
     wanted: HashMap<String, Arc<Wanted>>,
-    loading: HashSet<String>,
-    /// Waiting for a free connection: the time limit of a download runs from its start, so hundreds of images on one
-    /// slow host would otherwise run out of time in the queue.
+    /// What loads or waits to, by address.
+    loads: HashMap<String, Load>,
+    /// The addresses at `Stage::Waiting`, in their order: the time limit of a download runs from its start, so hundreds of
+    /// images on one slow host would otherwise run out of time in the queue.
     waiting: VecDeque<String>,
-    running: usize,
-    /// The downloads under way, by address: nobody may be left to show what they bring.
-    tasks: HashMap<String, Retained<NSURLSessionDataTask>>,
-    /// The documents that wait for what is loading or waiting to load.
-    askers: HashMap<String, HashSet<usize>>,
     listeners: Vec<Held>,
+}
+
+struct Load {
+    /// The documents that wait for it.
+    askers: HashSet<usize>,
+    stage: Stage,
+}
+
+enum Stage {
+    /// For a free connection.
+    Waiting,
+    /// Until its picture is decoded; without a task right before the download starts.
+    Runs(Option<Retained<NSURLSessionDataTask>>),
+    /// Cancelled because nobody waited for it, until it ends: that end says nothing about the picture.
+    Abandoned,
+}
+
+impl Load {
+    fn waiting(askers: HashSet<usize>) -> Load {
+        Load {
+            askers,
+            stage: Stage::Waiting,
+        }
+    }
+
+    /// Whether it stays without anybody to wait for it: a download under way is cancelled and still has to end.
+    fn stays_unwanted(&mut self) -> bool {
+        match &self.stage {
+            Stage::Waiting => return false,
+            Stage::Runs(Some(task)) => task.cancel(),
+            Stage::Runs(None) | Stage::Abandoned => {}
+        }
+        self.stage = Stage::Abandoned;
+        true
+    }
+}
+
+impl Remote {
+    fn running(&self) -> usize {
+        self.loads
+            .values()
+            .filter(|load| !matches!(load.stage, Stage::Waiting))
+            .count()
+    }
 }
 
 struct Stored {
@@ -81,7 +122,7 @@ static DOWNLOADS: Mutex<Option<Downloads>> = Mutex::new(None);
 /// No download is running.
 #[cfg(feature = "selftest")]
 pub fn idle() -> bool {
-    REMOTE.with(|r| r.borrow().loading.is_empty())
+    REMOTE.with(|r| r.borrow().loads.is_empty())
 }
 
 /// The pixels the picture at `url` was decoded to, once it shows, and whether more are on their way.
@@ -102,11 +143,13 @@ pub fn is_remote(url: &str) -> bool {
 fn start_waiting() {
     while let Some(url) = REMOTE.with(|r| {
         let mut r = r.borrow_mut();
-        if r.running >= MAX_RUNNING {
+        if r.running() >= MAX_RUNNING {
             return None;
         }
         let url = r.waiting.pop_front()?;
-        r.running += 1;
+        if let Some(load) = r.loads.get_mut(&url) {
+            load.stage = Stage::Runs(None);
+        }
         Some(url)
     }) {
         start(&url);
@@ -144,14 +187,15 @@ pub fn try_failed_again() {
         let mut r = r.borrow_mut();
         let due: Vec<String> = due
             .into_iter()
-            .filter(|url| shown.iter().any(|(_, urls)| urls.contains(url)) && r.loading.insert(url.clone()))
+            .filter(|url| shown.iter().any(|(_, urls)| urls.contains(url)) && !r.loads.contains_key(url))
             .collect();
         for url in &due {
             let owners = shown
                 .iter()
                 .filter(|(_, urls)| urls.contains(url))
-                .map(|(owner, _)| *owner);
-            r.askers.entry(url.clone()).or_default().extend(owners);
+                .map(|(owner, _)| *owner)
+                .collect();
+            r.loads.insert(url.clone(), Load::waiting(owners));
         }
         due
     });
@@ -189,27 +233,12 @@ pub fn stops_showing(viewer: &Rc<dyn Viewer>) {
 
 /// What only `gone` waited for stops waiting for its turn or loading.
 fn forget_asker(r: &mut Remote, gone: usize) {
-    let mut nobody = HashSet::new();
-    r.askers.retain(|url, owners| {
-        owners.remove(&gone);
-        if owners.is_empty() {
-            nobody.insert(url.clone());
-        }
-        !owners.is_empty()
+    r.loads.retain(|_, load| {
+        load.askers.remove(&gone);
+        !load.askers.is_empty() || load.stays_unwanted()
     });
-    let Remote { waiting, loading, .. } = &mut *r;
-    waiting.retain(|url| {
-        let keep = !nobody.contains(url);
-        if !keep {
-            loading.remove(url);
-        }
-        keep
-    });
-    for url in &nobody {
-        if let Some(task) = r.tasks.get(url) {
-            task.cancel();
-        }
-    }
+    let Remote { waiting, loads, .. } = &mut *r;
+    waiting.retain(|url| loads.contains_key(url));
 }
 
 fn release(r: &mut Remote) {
@@ -217,14 +246,11 @@ fn release(r: &mut Remote) {
         count_decoded(-to_isize(stored.bytes));
     }
     r.wanted.clear();
-    let Remote { waiting, loading, .. } = &mut *r;
-    for url in waiting.drain(..) {
-        loading.remove(&url);
-    }
-    r.askers.clear();
-    for task in r.tasks.values() {
-        task.cancel();
-    }
+    r.waiting.clear();
+    r.loads.retain(|_, load| {
+        load.askers.clear();
+        load.stays_unwanted()
+    });
 }
 
 /// `Some(None)` means loading failed; `None` means not loaded yet (a load is started).
@@ -262,11 +288,7 @@ fn looked_up(url: &str, requester: Option<&Rc<dyn Viewer>>, need: Option<Fit>) -
             r.listeners.push(Held::of(c));
         }
         let Remote {
-            images,
-            wanted,
-            loading,
-            askers,
-            ..
+            images, wanted, loads, ..
         } = &mut *r;
         if let (Some(need), true) = (need, requester.is_some()) {
             wanted.entry(url.to_string()).or_default().raise(need);
@@ -289,13 +311,18 @@ fn looked_up(url: &str, requester: Option<&Rc<dyn Viewer>>, need: Option<Fit>) -
                 }
             }
             None => {
-                if let Some(owner) = owner {
-                    askers.entry(url.to_string()).or_default().insert(owner);
-                }
-                if requester.is_some() && loading.insert(url.to_string()) {
-                    Asked::Load
-                } else {
-                    Asked::Wait
+                let Some(owner) = owner else {
+                    return Asked::Wait;
+                };
+                match loads.entry(url.to_string()) {
+                    Entry::Occupied(mut load) => {
+                        load.get_mut().askers.insert(owner);
+                        Asked::Wait
+                    }
+                    Entry::Vacant(free) => {
+                        free.insert(Load::waiting(HashSet::from([owner])));
+                        Asked::Load
+                    }
                 }
             }
         }
@@ -348,7 +375,11 @@ fn start(url: &str) {
             .insert(task.taskIdentifier(), download);
     }
     task.resume();
-    REMOTE.with(|r| r.borrow_mut().tasks.insert(url, task));
+    REMOTE.with(|r| {
+        if let Some(load) = r.borrow_mut().loads.get_mut(&url) {
+            load.stage = Stage::Runs(Some(task));
+        }
+    });
 }
 
 fn session() -> Retained<NSURLSession> {
@@ -498,15 +529,32 @@ fn shown_of(arrived: Arrived) -> Option<(Rendered, Source, usize)> {
     Some((found, source, bytes))
 }
 
+/// What to do about a download that ended.
+#[derive(PartialEq, Debug)]
+enum Ended {
+    /// Nobody waits for it.
+    Unwanted,
+    /// A document asked for it after it was cancelled, and it starts once more.
+    LoadAgain,
+    Show,
+}
+
+fn ended(r: &mut Remote, url: &str, arrived: bool) -> Ended {
+    let Some(load) = r.loads.get_mut(url) else {
+        return Ended::Unwanted;
+    };
+    if !load.askers.is_empty() && matches!(load.stage, Stage::Abandoned) && !arrived {
+        load.stage = Stage::Waiting;
+        r.waiting.push_back(url.to_string());
+        return Ended::LoadAgain;
+    }
+    let wanted = !load.askers.is_empty();
+    r.loads.remove(url);
+    if wanted { Ended::Show } else { Ended::Unwanted }
+}
+
 fn finish(url: String, arrived: Option<Arrived>, failure: Failure) {
-    let shown = REMOTE.with(|r| {
-        let mut r = r.borrow_mut();
-        r.loading.remove(&url);
-        r.tasks.remove(&url);
-        r.running = r.running.saturating_sub(1);
-        r.askers.remove(&url).is_some()
-    });
-    if !shown {
+    if REMOTE.with(|r| ended(&mut r.borrow_mut(), &url, arrived.is_some())) != Ended::Show {
         start_waiting();
         return;
     }
@@ -579,32 +627,69 @@ fn grown(url: &str, arrived: Option<Arrived>) {
 mod tests {
     use super::*;
 
+    /// A remote with these loads, each with the documents that wait for it.
+    fn remote_with(loads: Vec<(&str, &[usize], Stage)>) -> Remote {
+        let mut remote = Remote::default();
+        for (url, askers, stage) in loads {
+            if matches!(stage, Stage::Waiting) {
+                remote.waiting.push_back(url.to_string());
+            }
+            let askers = askers.iter().copied().collect();
+            remote.loads.insert(url.to_string(), Load { askers, stage });
+        }
+        remote
+    }
+
     #[test]
     fn a_document_that_closes_takes_back_only_what_nobody_else_waits_for() {
-        let mut remote = Remote::default();
-        for (url, owners) in [("nur eines", vec![1]), ("beide", vec![1, 2]), ("das andere", vec![2])] {
-            remote.loading.insert(url.to_string());
-            remote.waiting.push_back(url.to_string());
-            remote.askers.insert(url.to_string(), owners.into_iter().collect());
-        }
+        let mut remote = remote_with(vec![
+            ("nur eines", &[1], Stage::Waiting),
+            ("beide", &[1, 2], Stage::Waiting),
+            ("das andere", &[2], Stage::Waiting),
+            ("unterwegs", &[1], Stage::Runs(None)),
+        ]);
         forget_asker(&mut remote, 1);
         assert_eq!(remote.waiting, ["beide", "das andere"]);
-        assert!(!remote.loading.contains("nur eines") && remote.loading.contains("beide"));
-        assert!(!remote.askers.contains_key("nur eines"));
-        assert_eq!(remote.askers["beide"].len(), 1);
+        assert!(!remote.loads.contains_key("nur eines"));
+        assert_eq!(remote.loads["beide"].askers.len(), 1);
+        assert!(matches!(remote.loads["unterwegs"].stage, Stage::Abandoned));
+        assert_eq!(remote.running(), 1, "it holds its connection until it ends");
     }
 
     #[test]
     fn what_nobody_shows_any_more_stops_waiting_for_its_turn() {
-        let mut remote = Remote::default();
-        for url in ["a", "b"] {
-            remote.loading.insert(url.to_string());
-            remote.waiting.push_back(url.to_string());
-        }
-        remote.loading.insert("unterwegs".to_string());
+        let mut remote = remote_with(vec![
+            ("a", &[1], Stage::Waiting),
+            ("b", &[1], Stage::Waiting),
+            ("unterwegs", &[1], Stage::Runs(None)),
+        ]);
         release(&mut remote);
         assert!(remote.waiting.is_empty());
-        assert_eq!(remote.loading.into_iter().collect::<Vec<_>>(), ["unterwegs"]);
+        assert_eq!(remote.loads.into_keys().collect::<Vec<_>>(), ["unterwegs"]);
+    }
+
+    #[test]
+    fn a_picture_asked_for_while_its_cancelled_download_ends_loads_again() {
+        let mut remote = remote_with(vec![("a", &[2], Stage::Abandoned)]);
+        assert_eq!(ended(&mut remote, "a", false), Ended::LoadAgain);
+        assert_eq!(remote.waiting, ["a"]);
+        assert_eq!(remote.running(), 0);
+        let mut remote = remote_with(vec![("a", &[2], Stage::Runs(None))]);
+        assert_eq!(
+            ended(&mut remote, "a", false),
+            Ended::Show,
+            "a failure of its own counts"
+        );
+        assert!(remote.loads.is_empty());
+    }
+
+    #[test]
+    fn a_cancelled_download_shows_what_arrived_anyway_and_else_ends() {
+        let mut remote = remote_with(vec![("a", &[], Stage::Abandoned)]);
+        assert_eq!(ended(&mut remote, "a", false), Ended::Unwanted);
+        assert!(remote.loads.is_empty() && remote.waiting.is_empty());
+        let mut remote = remote_with(vec![("a", &[2], Stage::Abandoned)]);
+        assert_eq!(ended(&mut remote, "a", true), Ended::Show);
     }
 
     #[test]

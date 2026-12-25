@@ -70,8 +70,9 @@ pub(super) struct PaneState {
 }
 
 /// One of the two text views.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub(super) enum Side {
+    #[default]
     Source,
     Preview,
 }

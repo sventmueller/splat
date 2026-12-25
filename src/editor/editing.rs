@@ -48,8 +48,6 @@ pub(super) struct EditState {
     preview_edit: RefCell<Option<Announced>>,
     /// Toolbar and menu validation asks for the formatting at the caret once per item and event.
     active_cache: RefCell<Option<(ActiveKey, Active)>>,
-    /// A picture was pasted into a document whose folder the sandbox keeps closed; it goes in once the folder is granted.
-    paste_after_grant: std::cell::Cell<bool>,
 }
 
 impl EditState {
@@ -237,7 +235,7 @@ impl Editing<'_> {
                 super::zoom_everywhere();
             }
             NewTab => super::window::new_tab(self.host.mtm(), self.host.window().as_deref()),
-            GrantFolder => self.grant_folder(),
+            GrantFolder => self.grant_folder(None),
             ExportHtml => self.host.sharing().export(super::export::ExportKind::Html),
             ExportWord => self.host.sharing().export(super::export::ExportKind::Word),
             EditAtomAt => {
@@ -816,15 +814,19 @@ impl Editing<'_> {
         });
     }
 
-    /// The folder around the document was granted: a picture pasted before goes in now.
-    pub(super) fn folder_granted(&self) {
-        if self.state.paste_after_grant.take() {
-            self.paste_image(&objc2_app_kit::NSPasteboard::generalPasteboard());
+    /// The folder around the document was granted: the picture whose paste asked for it goes in now, unless the pasteboard
+    /// holds something else since.
+    pub(super) fn folder_granted(&self, pasted: Option<isize>) {
+        let Some(pasted) = pasted else { return };
+        let pasteboard = NSPasteboard::generalPasteboard();
+        if pasteboard.changeCount() == pasted {
+            self.paste_image(&pasteboard);
         }
     }
 
     /// Asks for the folder around the document, suggesting its repository, where the change marks need a grant as well.
-    fn grant_folder(&self) {
+    /// `pasted` is the change count of the pasteboard whose picture waits for the answer.
+    fn grant_folder(&self, pasted: Option<isize>) {
         let (Some(window), Some(dir)) = (self.host.window(), self.host.doc_dir()) else {
             return;
         };
@@ -832,7 +834,7 @@ impl Editing<'_> {
         let messenger = self.host.object().messenger();
         crate::grants::ask(self.host.mtm(), Some(&window), &suggested, move |granted| {
             if granted {
-                messenger.send_soon(Message::FolderGranted);
+                messenger.send_soon(Message::FolderGranted { pasted });
             }
         });
     }
@@ -879,8 +881,7 @@ impl Editing<'_> {
             return true;
         };
         if !crate::grants::reaches(&dir) {
-            self.state.paste_after_grant.set(true);
-            self.grant_folder();
+            self.grant_folder(Some(pasteboard.changeCount()));
             return true;
         }
         let stem = format!("{} {}", t("Bild"), crate::util::now("yyyy-MM-dd HH.mm.ss"));

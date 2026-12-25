@@ -483,10 +483,10 @@ impl EditorController {
             Message::Perform(action) => self.perform(action),
             Message::Notes(answer) => self.note_answer(answer),
             Message::NotesFolder(folder) => self.use_notes_folder(folder),
-            Message::FolderGranted => {
+            Message::FolderGranted { pasted } => {
                 self.updater().folder_granted();
                 self.link_targets().forget();
-                self.editing().folder_granted();
+                self.editing().folder_granted(pasted);
                 self.notes().rescan();
                 self.change_marks().look();
             }

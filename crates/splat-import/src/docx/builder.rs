@@ -37,62 +37,80 @@ struct OpenNote {
     sink: Box<BlockBuilder>,
 }
 
+/// The block that the next paragraph may still belong to.
+#[derive(Default)]
+enum Open {
+    #[default]
+    Nothing,
+    Items {
+        items: Vec<FlatItem>,
+        /// The left margin of each of `items` that is typed as text.
+        indents: Vec<Option<f32>>,
+    },
+    Code(String),
+    Quote(Box<BlockBuilder>),
+}
+
+/// How far the notes Splat itself writes at the end are.
+#[derive(Default)]
+enum WrittenNotes {
+    #[default]
+    NotBegun,
+    /// The last paragraph was the empty one with a line above that Splat writes in front of its notes.
+    RuleSeen,
+    Reading(OpenNote),
+}
+
 /// Blocks being built from paragraphs.
 #[derive(Default)]
 pub(super) struct BlockBuilder {
     blocks: Vec<Block>,
-    items: Vec<FlatItem>,
-    /// The left margin of each of `items` that is typed as text.
-    indents: Vec<Option<f32>>,
-    code: Option<String>,
-    quote: Option<Box<BlockBuilder>>,
-    note: Option<OpenNote>,
+    open: Open,
+    written: WrittenNotes,
     notes: Vec<Block>,
-    /// The last paragraph was the empty one with a line above that Splat writes in front of its notes.
-    rule_above_notes: bool,
 }
 
 impl BlockBuilder {
     /// Takes in a paragraph, into the quote that is open or starts with it if `quoted`.
     pub(super) fn push(&mut self, para: Para, quoted: bool) {
-        self.rule_above_notes = false;
-        if let Some(note) = &mut self.note {
-            note.sink.push(para, quoted);
+        if let Some(note) = self.note_for_next() {
+            note.push(para, quoted);
             return;
         }
         if matches!(&para, Para::Plain(spans) | Para::Continued(spans) if is_blank(spans)) {
             return;
         }
         if quoted {
-            self.close_items();
-            self.close_code();
-            self.quote.get_or_insert_default().push(para, false);
+            if !matches!(self.open, Open::Quote(_)) {
+                self.close();
+                self.open = Open::Quote(Box::default());
+            }
+            if let Open::Quote(quote) = &mut self.open {
+                quote.push(para, false);
+            }
             return;
         }
-        self.close_quote();
         match para {
-            Para::Item(item) => {
-                self.close_code();
-                self.items.push(item);
-                self.indents.push(None);
-            }
-            Para::Typed { item, indent } => {
-                self.close_code();
-                self.items.push(item);
-                self.indents.push(Some(indent));
-            }
-            Para::Continued(spans) => match self.items.last_mut() {
-                Some(last) => last.item.blocks.push(Block::Paragraph(spans)),
-                None => self.blocks.push(Block::Paragraph(spans)),
-            },
-            Para::Code(line) => {
-                self.close_items();
-                match &mut self.code {
-                    Some(code) => {
-                        code.push('\n');
-                        code.push_str(&line);
+            Para::Item(item) => self.item(item, None),
+            Para::Typed { item, indent } => self.item(item, Some(indent)),
+            Para::Continued(spans) => {
+                let paragraph = Block::Paragraph(spans);
+                match &mut self.open {
+                    Open::Items { items, .. } => {
+                        if let Some(last) = items.last_mut() {
+                            last.item.blocks.push(paragraph);
+                        }
                     }
-                    None => self.code = Some(line),
+                    _ => self.block(paragraph),
+                }
+            }
+            Para::Code(line) => {
+                if let Open::Code(code) = &mut self.open {
+                    code.push('\n');
+                    code.push_str(&line);
+                } else {
+                    self.close();
+                    self.open = Open::Code(line);
                 }
             }
             Para::Heading { level, spans, anchor } => self.block(Block::Heading { level, spans, anchor }),
@@ -104,43 +122,65 @@ impl BlockBuilder {
 
     /// Takes in a block that is no paragraph.
     pub(super) fn push_block(&mut self, block: Block) {
-        self.rule_above_notes = false;
-        if let Some(note) = &mut self.note {
-            note.sink.push_block(block);
-            return;
+        match self.note_for_next() {
+            Some(note) => note.push_block(block),
+            None => self.block(block),
         }
-        self.close_quote();
-        self.block(block);
+    }
+
+    /// The written note that takes in what comes next, which ends the wait for the first one otherwise.
+    fn note_for_next(&mut self) -> Option<&mut BlockBuilder> {
+        if let WrittenNotes::RuleSeen = self.written {
+            self.written = WrittenNotes::NotBegun;
+        }
+        match &mut self.written {
+            WrittenNotes::Reading(note) => Some(&mut note.sink),
+            _ => None,
+        }
+    }
+
+    fn item(&mut self, item: FlatItem, indent: Option<f32>) {
+        if let Open::Items { items, indents } = &mut self.open {
+            items.push(item);
+            indents.push(indent);
+        } else {
+            self.close();
+            self.open = Open::Items {
+                items: vec![item],
+                indents: vec![indent],
+            };
+        }
     }
 
     fn block(&mut self, block: Block) {
-        self.close_items();
-        self.close_code();
+        self.close();
         self.blocks.push(block);
     }
 
     /// The empty paragraph with a line above it has passed.
     pub(super) fn saw_rule_above_notes(&mut self) {
-        self.rule_above_notes = true;
+        if let WrittenNotes::NotBegun = self.written {
+            self.written = WrittenNotes::RuleSeen;
+        }
     }
 
     /// Whether a paragraph in the look of a note, with a number in front, is one of Splat's own notes.
     pub(super) fn expects_written_note(&self) -> bool {
-        self.rule_above_notes || self.note.is_some()
+        !matches!(self.written, WrittenNotes::NotBegun)
     }
 
     /// Starts one of Splat's own notes: everything behind it belongs to it, until the next.
     pub(super) fn start_written_note(&mut self, name: String) {
         self.close_note();
-        self.close_all();
-        self.note = Some(OpenNote {
+        self.close();
+        self.written = WrittenNotes::Reading(OpenNote {
             name,
             sink: Box::default(),
         });
     }
 
     fn close_note(&mut self) {
-        if let Some(note) = self.note.take() {
+        if let WrittenNotes::Reading(note) = std::mem::take(&mut self.written) {
             self.notes.push(Block::Note {
                 name: note.name,
                 blocks: note.sink.finish(),
@@ -148,40 +188,44 @@ impl BlockBuilder {
         }
     }
 
-    fn close_items(&mut self) {
-        if !self.items.is_empty() {
-            let mut items = std::mem::take(&mut self.items);
-            levels_by_indent(&mut items, &std::mem::take(&mut self.indents));
-            self.blocks.extend(nest_list(items));
-        }
-    }
-
-    fn close_code(&mut self) {
-        if let Some(text) = self.code.take() {
-            self.blocks.push(Block::Code {
+    /// Ends the block that is open.
+    fn close(&mut self) {
+        match std::mem::take(&mut self.open) {
+            Open::Nothing => {}
+            Open::Items { mut items, indents } => {
+                levels_by_indent(&mut items, &indents);
+                self.blocks.extend(nest_list(items));
+            }
+            Open::Code(text) => self.blocks.push(Block::Code {
                 language: String::new(),
                 text,
-            });
+            }),
+            Open::Quote(quote) => self.blocks.push(Block::Quote(quote.finish())),
         }
-    }
-
-    fn close_quote(&mut self) {
-        if let Some(quote) = self.quote.take() {
-            self.blocks.push(Block::Quote(quote.finish()));
-        }
-    }
-
-    fn close_all(&mut self) {
-        self.close_quote();
-        self.close_items();
-        self.close_code();
     }
 
     /// All the blocks, with Splat's own notes at the end.
     pub(super) fn finish(mut self) -> Vec<Block> {
         self.close_note();
-        self.close_all();
+        self.close();
         self.blocks.append(&mut self.notes);
         self.blocks
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_paragraph_that_continues_no_item_stays_behind_the_code_before_it() {
+        let mut builder = BlockBuilder::default();
+        builder.push(Para::Code("let a;".into()), false);
+        builder.push(Para::Continued(vec![Span::text("Text")]), false);
+        let blocks = builder.finish();
+        assert!(
+            matches!(blocks.as_slice(), [Block::Code { .. }, Block::Paragraph(_)]),
+            "{blocks:?}"
+        );
     }
 }

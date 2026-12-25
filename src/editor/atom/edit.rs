@@ -71,7 +71,7 @@ impl AtomEditor<'_> {
         let Some(atom) = atom else { return };
         self.state.forget_closed();
         self.open(atom, None);
-        if fresh && let Some(e) = self.state.edit.borrow().as_ref() {
+        if fresh && let Some(e) = self.state.open().as_ref() {
             e.inserted.set(Some(inserted));
         }
     }
@@ -97,7 +97,7 @@ impl AtomEditor<'_> {
     }
 
     pub(in crate::editor) fn under_preview_caret(&self) -> Option<Range<Byte>> {
-        if self.state.edit.borrow().is_some() || !self.host.panes().preview_focused() {
+        if self.state.open().is_some() || !self.host.panes().preview_focused() {
             return None;
         }
         let r = self.host.panes().preview().selected_range();
@@ -165,7 +165,7 @@ impl AtomEditor<'_> {
     }
 
     pub(in crate::editor) fn is_code_view(&self, object: Option<&AnyObject>) -> bool {
-        let edit = self.state.edit.borrow();
+        let edit = self.state.open();
         match (edit.as_ref(), object) {
             (Some(e), Some(o)) => std::ptr::eq(o, &*e.view as &AnyObject),
             _ => false,
@@ -191,7 +191,7 @@ impl AtomEditor<'_> {
 
     pub(in crate::editor) fn text_changed(&self) {
         let (range, new) = {
-            let edit = self.state.edit.borrow();
+            let edit = self.state.open();
             let Some(e) = edit.as_ref() else { return };
             let new = e.view.string().to_string();
             let range = e.start..e.start + e.len.get();
@@ -221,7 +221,7 @@ impl AtomEditor<'_> {
     /// The whole text is about to change under an open editor, whose offsets then mean nothing: it closes, and nothing
     /// of it reaches the new text.
     pub(in crate::editor) fn abandon(&self) {
-        let Some(edit) = self.state.edit.borrow_mut().take() else {
+        let Some(edit) = self.state.take_open() else {
             return;
         };
         if edit.visual.get() {
@@ -232,7 +232,7 @@ impl AtomEditor<'_> {
 
     /// Commits an open editor and closes it, for what is about to change the source.
     pub(in crate::editor) fn finish(&self) {
-        let popover = self.state.edit.borrow().as_ref().map(|e| e.popover.clone());
+        let popover = self.state.open().as_ref().map(|e| e.popover.clone());
         if let Some(popover) = popover {
             self.editor_closed();
             popover.close();
@@ -241,13 +241,13 @@ impl AtomEditor<'_> {
 
     /// Closing the popover commits the edit as one undo step; Escape discards it.
     pub(in crate::editor) fn editor_closed(&self) {
-        let Some(edit) = self.state.edit.borrow_mut().take() else {
+        let Some(edit) = self.state.take_open() else {
             return;
         };
         if edit.visual.get() {
             self.host.object().detach_formula_field_if_started();
         }
-        self.state.closed.set(Some(edit.range_start));
+        self.state.closed_at(edit.range_start);
         let current = edit.start..edit.start + edit.len.get();
         let final_text = edit.view.string().to_string();
         self.mirror_into_source(current, &edit.original);

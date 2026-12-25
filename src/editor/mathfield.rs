@@ -59,7 +59,9 @@ define_class!(
             guarded((), || {
                 if let Some(field) = current() {
                     field.loaded.set(true);
-                    if let Some(latex) = field.pending.borrow_mut().take() {
+                    // The page starts empty, and the next input would replace the formula with what it then holds.
+                    if field.has_owner() {
+                        let latex = field.shown.borrow().clone();
                         field.run("setLatex(latex)", &latex);
                     }
                 }
@@ -80,9 +82,6 @@ define_class!(
         fn terminated(&self, web: &WKWebView) {
             guarded((), || if let Some(field) = current() {
                 field.loaded.set(false);
-                // The new page starts empty, and the next input would replace the formula with what it then holds.
-                let shown = field.shown.borrow().clone();
-                *field.pending.borrow_mut() = field.has_owner().then_some(shown);
                 webkit::load_bundled_page(web, PAGE);
             });
         }
@@ -95,8 +94,7 @@ pub struct MathField {
     pub web: Retained<WKWebView>,
     bridge: Retained<Bridge>,
     pub(super) loaded: Cell<bool>,
-    pending: RefCell<Option<String>>,
-    /// What the field holds for the editor attached to it, to show it again after the web process ended.
+    /// What the field holds for the editor attached to it, which each new page shows once it has loaded.
     shown: RefCell<String>,
 }
 
@@ -189,7 +187,6 @@ impl MathField {
             web,
             bridge,
             loaded: Cell::new(false),
-            pending: RefCell::new(None),
             shown: RefCell::new(String::new()),
         }
     }
@@ -201,8 +198,6 @@ impl MathField {
         self.shown.replace(latex.to_string());
         if self.loaded.get() {
             self.run("setLatex(latex)", latex);
-        } else {
-            *self.pending.borrow_mut() = Some(latex.to_string());
         }
     }
 

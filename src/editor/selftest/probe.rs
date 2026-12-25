@@ -290,7 +290,13 @@ fn a_closed_folder_is_offered_for_a_grant(mtm: MainThreadMarker) {
     let grant = crate::i18n::t("Ordner freigeben …");
     let offered = super::controller::until(|| e.pictures().banner_offers().as_deref() == Some(grant));
     crate::test_hooks::play_closed_folders(false);
-    e.handle(super::super::layers::Message::FolderGranted);
+    let before = e.source_text();
+    e.handle(super::super::layers::Message::FolderGranted { pasted: Some(-1) });
+    check(
+        "a grant pastes nothing that came to the pasteboard after the paste",
+        e.source_text() == before,
+        "",
+    );
     let gone = super::controller::until(|| e.pictures().banner_offers().is_none());
     check(name, offered && gone, &format!("offered {offered}, gone {gone}"));
     document.close();

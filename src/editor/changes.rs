@@ -8,7 +8,7 @@ use objc2::rc::{Retained, Weak};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{NSBezierPath, NSColor, NSLayoutConstraint, NSScrollView, NSView};
 use objc2_foundation::{NSArray, NSObjectProtocol, NSPoint, NSRect, NSSize, NSUserDefaults};
-use splat_editor_state::changes::{BaseLook, Mark, in_view, marks, read_base};
+use splat_editor_state::changes::{BaseLook, MOST_BYTES, Mark, in_view, marks, read_base};
 use splat_git::Oid;
 use splat_git::diff::{Change, ChangeKind, changes};
 
@@ -21,8 +21,6 @@ use crate::util::{contained, guarded, lane_of, ns};
 const HIDDEN_KEY: &str = "HidesGitChanges";
 /// Long enough that typing does not compare for every key.
 const SETTLE_SECONDS: f64 = 0.4;
-/// A document beyond this shows no marks; comparing it would take longer than a pause in typing.
-const MOST_BYTES: usize = splat_git::MAX_TEXT_BYTES;
 const BAR_ROOM: f64 = 9.0;
 const BAR_INSET: f64 = 4.0;
 const BAR_WIDTH: f64 = 3.0;
@@ -81,7 +79,8 @@ impl ChangeBars {
 struct Base {
     path: PathBuf,
     commit: Oid,
-    text: Arc<str>,
+    /// `None` when it is too large to compare.
+    text: Option<Arc<str>>,
 }
 
 /// What came back from another thread.
@@ -244,7 +243,7 @@ impl ChangeMarks<'_> {
                 *self.state.base.borrow_mut() = Some(Base {
                     path,
                     commit,
-                    text: text.into(),
+                    text: text.map(Into::into),
                 });
                 self.compare_now();
             }
@@ -252,10 +251,15 @@ impl ChangeMarks<'_> {
     }
 
     fn forget(&self) {
-        let had_any = self.state.base.borrow_mut().take().is_some() | self.state.found.borrow_mut().take().is_some();
-        self.state.generation.set(self.state.generation.get() + 1);
+        self.state.base.borrow_mut().take();
         self.state.compared.set(None);
-        if had_any {
+        self.drop_marks();
+    }
+
+    /// Shows no marks, and no comparison under way brings any.
+    fn drop_marks(&self) {
+        self.state.generation.set(self.state.generation.get() + 1);
+        if self.state.found.borrow_mut().take().is_some() {
             self.state.source.borrow_mut().clear();
             self.state.preview.borrow_mut().clear();
             self.redraw();
@@ -283,16 +287,21 @@ impl ChangeMarks<'_> {
             return;
         }
         self.state.compared.set(Some((version, base.commit)));
-        let text = self.host.shared_source_text();
-        if text.len() > MOST_BYTES || base.text.len() > MOST_BYTES {
-            self.forget();
+        // Forgetting the commit as well would read its version again at every look.
+        let Some(before) = base.text else {
+            self.drop_marks();
+            return;
+        };
+        if self.host.with_text(|snap, _| snap.text.len()) > MOST_BYTES {
+            self.drop_marks();
             return;
         }
+        let text = self.host.shared_source_text();
         let generation = self.state.generation.get() + 1;
         self.state.generation.set(generation);
         let messenger = self.host.object().messenger();
         crate::util::BACKGROUND.ask(
-            move || changes(&base.text, &text),
+            move || changes(&before, &text),
             move |found| {
                 messenger.send_soon(Message::Changes(ChangesAnswer::Compared {
                     generation,

@@ -77,19 +77,62 @@ impl Wanted {
     }
 }
 
+/// A walk through the folder, until its tree arrives.
+struct Walk {
+    generation: u64,
+    stop: Arc<AtomicBool>,
+}
+
+/// What the search is doing.
+#[derive(Default)]
+enum Searching {
+    /// Nothing was asked for, or all hits are there.
+    #[default]
+    Not,
+    /// It starts once a walk brings the tree.
+    AwaitsTree,
+    /// It runs on a thread of its own, until told to stop.
+    Runs(Arc<AtomicBool>),
+}
+
 #[derive(Default)]
 pub(super) struct NotesState {
     /// The folder the user chose for this window, instead of the one around its document.
     chosen: RefCell<Option<PathBuf>>,
     tree: RefCell<Option<Arc<Tree>>>,
-    /// What the last walk and the last search are told when they are out of date.
-    stop_scan: RefCell<Option<Arc<AtomicBool>>>,
-    stop_search: RefCell<Option<Arc<AtomicBool>>>,
+    walk: RefCell<Option<Walk>>,
     scans: Cell<u64>,
     searches: Cell<u64>,
     wanted: RefCell<Option<Wanted>>,
     hits: RefCell<Vec<FileHits>>,
-    searching: Cell<bool>,
+    searching: RefCell<Searching>,
+}
+
+impl NotesState {
+    fn awaits_tree(&self) -> bool {
+        matches!(*self.searching.borrow(), Searching::AwaitsTree)
+    }
+
+    /// Ends what the search was doing.
+    fn now_searching(&self, next: Searching) {
+        if let Searching::Runs(stop) = self.searching.replace(next) {
+            stop.store(true, Ordering::Relaxed);
+        }
+    }
+
+    fn stop_walk(&self) {
+        if let Some(walk) = self.walk.take() {
+            walk.stop.store(true, Ordering::Relaxed);
+        }
+    }
+
+    /// Whether `generation` is the walk whose tree is waited for, which ends with this answer.
+    fn walk_ended(&self, generation: u64) -> bool {
+        self.walk
+            .borrow_mut()
+            .take_if(|walk| walk.generation == generation)
+            .is_some()
+    }
 }
 
 pub(super) struct Notes<'a> {
@@ -186,14 +229,13 @@ impl Notes<'_> {
                 sidebar.show_folder(t("Kein Ordner"), "");
                 sidebar.files.show(Vec::new(), Vec::new(), false);
             });
+            self.search_held_up(t("Kein Ordner"));
             return;
         }
         let generation = self.state.scans.get() + 1;
+        self.state.scans.set(generation);
         let stop = Arc::new(AtomicBool::new(false));
-        let previous = self.state.stop_scan.borrow_mut().replace(stop.clone());
-        if let Some(previous) = previous {
-            previous.store(true, Ordering::Relaxed);
-        }
+        let told = stop.clone();
         let started = on_own_thread(self.host.object().messenger(), move || {
             let root = match (chosen, file) {
                 (Some(chosen), _) => chosen,
@@ -202,17 +244,34 @@ impl Notes<'_> {
             };
             Some(NoteAnswer::Scanned {
                 generation,
-                tree: scan_root(&root, &stop),
+                tree: scan_root(&root, &told),
             })
         });
         if started {
-            self.state.scans.set(generation);
+            self.state.stop_walk();
+            *self.state.walk.borrow_mut() = Some(Walk { generation, stop });
+        } else if self.state.walk.borrow().is_none() {
+            if self.state.awaits_tree() {
+                NSBeep();
+            }
+            self.search_held_up("");
         }
+    }
+
+    /// No walk brings the tree a search waits for; the next one that does still starts it.
+    fn search_held_up(&self, why: &str) {
+        if !self.state.awaits_tree() {
+            return;
+        }
+        self.host.panes().with_sidebar(|sidebar| {
+            sidebar.hits.show(Vec::new(), Vec::new(), false);
+            sidebar.show_status(why);
+        });
     }
 
     pub(super) fn answer(&self, answer: NoteAnswer) {
         match answer {
-            NoteAnswer::Scanned { generation, tree } if generation == self.state.scans.get() => self.scanned(tree),
+            NoteAnswer::Scanned { generation, tree } if self.state.walk_ended(generation) => self.scanned(tree),
             NoteAnswer::Found { generation, hits, done } if generation == self.state.searches.get() => {
                 self.found(hits, done)
             }
@@ -250,10 +309,12 @@ impl Notes<'_> {
                 sidebar.files.select_note(document);
             }
         });
-        *self.state.tree.borrow_mut() = Some(Arc::new(tree));
-        let waiting = self.state.wanted.borrow().clone();
-        if self.state.searching.get()
-            && let Some(wanted) = waiting
+        let tree = Arc::new(tree);
+        let before = self.state.tree.borrow_mut().replace(tree.clone());
+        let elsewhere = before.is_some_and(|before| before.root() != tree.root());
+        let wanted = self.state.wanted.borrow().clone();
+        if (elsewhere || self.state.awaits_tree())
+            && let Some(wanted) = wanted
         {
             self.search(wanted);
         }
@@ -292,7 +353,13 @@ impl Notes<'_> {
     pub(super) fn use_folder(&self, folder: PathBuf) {
         *self.state.chosen.borrow_mut() = Some(folder);
         *self.state.tree.borrow_mut() = None;
-        self.scan();
+        self.state.stop_walk();
+        let wanted = self.state.wanted.borrow().clone();
+        match wanted.filter(|wanted| wanted.query().is_some()) {
+            // The hits come from the folder before.
+            Some(wanted) => self.search(wanted),
+            None => self.scan(),
+        }
     }
 
     /// Shows the sidebar's search, with the field ready for typing.
@@ -320,23 +387,19 @@ impl Notes<'_> {
     }
 
     fn search(&self, wanted: Wanted) {
-        let previous = self.state.stop_search.borrow_mut().take();
-        if let Some(previous) = previous {
-            previous.store(true, Ordering::Relaxed);
-        }
         let generation = self.state.searches.get() + 1;
         self.state.searches.set(generation);
         self.state.hits.borrow_mut().clear();
         *self.state.wanted.borrow_mut() = Some(wanted.clone());
         let Some(query) = wanted.query() else {
-            self.state.searching.set(false);
+            self.state.now_searching(Searching::Not);
             self.host.panes().with_sidebar(|sidebar| {
                 sidebar.hits.show(Vec::new(), Vec::new(), false);
                 sidebar.show_status("");
             });
             return;
         };
-        self.state.searching.set(true);
+        self.state.now_searching(Searching::AwaitsTree);
         self.host
             .panes()
             .with_sidebar(|sidebar| sidebar.show_status(&search_status(&[], true)));
@@ -346,7 +409,7 @@ impl Notes<'_> {
             return;
         };
         let stop = Arc::new(AtomicBool::new(false));
-        *self.state.stop_search.borrow_mut() = Some(stop.clone());
+        self.state.now_searching(Searching::Runs(stop.clone()));
         let messenger = self.host.object().messenger();
         let reports = messenger.clone();
         let started = on_own_thread(messenger, move || {
@@ -378,7 +441,11 @@ impl Notes<'_> {
             })
         });
         if !started {
-            self.state.searching.set(false);
+            self.state.now_searching(Searching::Not);
+            self.host.panes().with_sidebar(|sidebar| {
+                sidebar.hits.show(Vec::new(), Vec::new(), false);
+                sidebar.show_status("");
+            });
             NSBeep();
         }
     }
@@ -386,7 +453,7 @@ impl Notes<'_> {
     fn found(&self, hits: Vec<FileHits>, done: bool) {
         self.state.hits.borrow_mut().extend(hits);
         if done {
-            self.state.searching.set(false);
+            self.state.now_searching(Searching::Not);
         }
         let root = self.state.tree.borrow().as_ref().map(|tree| tree.root().to_path_buf());
         // AppKit runs callbacks while the list reloads, and whatever they set off must find the hits free to change.
@@ -716,7 +783,20 @@ impl Notes<'_> {
     }
 
     pub(super) fn is_searching(&self) -> bool {
-        self.state.searching.get()
+        !matches!(*self.state.searching.borrow(), Searching::Not)
+    }
+
+    pub(super) fn search_status(&self) -> String {
+        let mut shown = String::new();
+        self.host.panes().with_sidebar(|sidebar| shown = sidebar.shown_status());
+        shown
+    }
+
+    /// Runs `f` while no thread is free for a walk or a search.
+    pub(super) fn without_free_threads(f: impl FnOnce()) {
+        THREADS.fetch_add(MOST_THREADS, Ordering::SeqCst);
+        f();
+        THREADS.fetch_sub(MOST_THREADS, Ordering::SeqCst);
     }
 }
 

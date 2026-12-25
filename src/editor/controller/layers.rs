@@ -66,8 +66,9 @@ pub(in crate::editor) enum Message {
     Notes(NoteAnswer),
     /// The user chose the folder the sidebar shows.
     NotesFolder(PathBuf),
-    /// The user granted the folder around the document.
-    FolderGranted,
+    /// The user granted the folder around the document, asked for by a paste if `pasted` holds the pasteboard's change
+    /// count then.
+    FolderGranted { pasted: Option<isize> },
     /// The user typed a new name for a note.
     RenameChosen { from: PathBuf, to: PathBuf },
     /// The user agreed to the changes a rename makes to the links.

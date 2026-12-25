@@ -145,10 +145,23 @@ impl Question {
 
 struct Known {
     answer: Answer,
-    at: Instant,
-    looking: bool,
-    /// The first asker still waits, and sees the answer without being told.
-    waiting: bool,
+    look: Look,
+}
+
+/// How far the look behind an answer is.
+enum Look {
+    UnderWay {
+        /// The first asker still waits, and sees the answer without being told.
+        asker_waits: bool,
+    },
+    Ended(Instant),
+}
+
+impl Look {
+    /// Whether it ended this long ago or longer.
+    fn is_older_than(&self, age: Duration) -> bool {
+        matches!(self, Look::Ended(at) if at.elapsed() >= age)
+    }
 }
 
 #[derive(Default)]
@@ -171,24 +184,20 @@ fn look_up(question: Question) -> Option<Answer> {
     }
     let next = with_answers(|answers| {
         if let Some(known) = answers.known.get_mut(&question) {
-            if !known.looking && known.at.elapsed() >= LOOK_AGAIN_AFTER {
-                known.looking = true;
+            if known.look.is_older_than(LOOK_AGAIN_AFTER) {
+                known.look = Look::UnderWay { asker_waits: false };
                 send_to_look(question.clone(), None);
             }
             return Next::Known(known.answer.clone());
         }
-        answers
-            .known
-            .retain(|_, known| known.looking || known.at.elapsed() < FORGET_AFTER);
+        answers.known.retain(|_, known| !known.look.is_older_than(FORGET_AFTER));
         let waits = answers.no_wait_until.is_none_or(|until| Instant::now() >= until);
         let answer = question.answer_before_any_look();
         answers.known.insert(
             question.clone(),
             Known {
                 answer: answer.clone(),
-                at: Instant::now(),
-                looking: true,
-                waiting: waits,
+                look: Look::UnderWay { asker_waits: waits },
             },
         );
         let (told, wait) = channel();
@@ -205,7 +214,9 @@ fn look_up(question: Question) -> Option<Answer> {
             answers.no_wait_until = Some(Instant::now() + NO_WAIT_FOR);
         }
         let known = answers.known.get_mut(&question)?;
-        known.waiting = false;
+        if let Look::UnderWay { asker_waits } = &mut known.look {
+            *asker_waits = false;
+        }
         Some(known.answer.clone())
     })?
 }
@@ -220,9 +231,8 @@ fn send_to_look(question: Question, told: Option<Sender<()>>) {
         let answer = contained(|| question.look());
         let changed = with_answers(|answers| {
             let known = answers.known.get_mut(&question)?;
-            let seen = std::mem::take(&mut known.waiting);
-            known.at = Instant::now();
-            known.looking = false;
+            let ended = std::mem::replace(&mut known.look, Look::Ended(Instant::now()));
+            let seen = matches!(ended, Look::UnderWay { asker_waits: true });
             let answer = answer?;
             let changed = known.answer != answer;
             known.answer = answer;

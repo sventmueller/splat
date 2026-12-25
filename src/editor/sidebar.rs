@@ -709,6 +709,11 @@ impl Sidebar {
     pub(super) fn show_status(&self, text: &str) {
         self.status.setStringValue(&ns(text));
     }
+
+    #[cfg(feature = "selftest")]
+    pub(super) fn shown_status(&self) -> String {
+        self.status.stringValue().to_string()
+    }
 }
 
 #[cfg(feature = "selftest")]

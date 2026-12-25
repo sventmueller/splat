@@ -11,6 +11,7 @@ use super::geometry::{TextGeometry, top_offset};
 #[cfg(feature = "selftest")]
 pub(super) use super::geometry::{char_rect, offset_at};
 use super::layers::ForScroll;
+use super::panes::Side;
 use super::state::ScrollSpan;
 
 #[derive(Default)]
@@ -18,17 +19,17 @@ pub(super) struct ScrollState {
     /// Raised while the sync measures and scrolls; the bounds changes that causes are its own.
     syncing: Cell<bool>,
     /// Which view the last scroll was in, for the other one to follow.
-    scrolled_preview: Cell<bool>,
+    leads: Cell<Side>,
     after_undo: Cell<bool>,
 }
 
 impl ScrollState {
     /// A view scrolled: whether the other one has to follow, which the sync's own scrolling never asks for.
-    fn view_scrolled(&self, from_preview: bool) -> bool {
+    fn view_scrolled(&self, side: Side) -> bool {
         if self.syncing.get() {
             return false;
         }
-        self.scrolled_preview.set(from_preview);
+        self.leads.set(side);
         true
     }
 
@@ -64,13 +65,14 @@ impl ScrollSync<'_> {
         let from_preview = notification
             .object()
             .is_some_and(|object| preview.is_clip_view(&object));
+        let side = if from_preview { Side::Preview } else { Side::Source };
         // Rendered blocks have other heights than their placeholders, so the sync measures after rendering.
         if from_preview {
             self.host.progressive().render_visible_blocks();
         }
         // Not from here: the scroll may be AppKit's own, from a block it runs when layout is done, and laying out the view
         // again inside it frees that block while it runs.
-        if self.state.view_scrolled(from_preview) {
+        if self.state.view_scrolled(side) {
             self.host.object().perform_later(sel!(syncScroll), 0.0, true);
         }
         if self.host.model().read(|st| st.blocks().pending()) {
@@ -111,7 +113,7 @@ impl ScrollSync<'_> {
         if self.state.syncing.get() || panes.is_silent() || !panes.preview_visible() {
             return;
         }
-        let from_source = !self.state.scrolled_preview.get();
+        let from_source = self.state.leads.get() == Side::Source;
         let views = panes.for_appkit();
         let (from, to): (&NSTextView, &NSTextView) = if from_source {
             (views.source, views.preview)
@@ -183,7 +185,7 @@ impl ScrollSync<'_> {
     }
 
     pub(super) fn follow_source_next(&self) {
-        self.state.scrolled_preview.set(false);
+        self.state.leads.set(Side::Source);
     }
 }
 
@@ -194,21 +196,21 @@ mod tests {
     #[test]
     fn the_other_view_follows_the_view_that_scrolled_last() {
         let state = ScrollState::default();
-        assert!(state.view_scrolled(true));
-        assert!(state.scrolled_preview.get());
-        assert!(state.view_scrolled(false));
-        assert!(!state.scrolled_preview.get());
+        assert!(state.view_scrolled(Side::Preview));
+        assert!(state.leads.get() == Side::Preview);
+        assert!(state.view_scrolled(Side::Source));
+        assert!(state.leads.get() == Side::Source);
     }
 
     #[test]
     fn the_syncs_own_scrolling_neither_asks_for_a_sync_nor_turns_it_around() {
         let state = ScrollState::default();
-        assert!(state.view_scrolled(true));
-        let asked = crate::util::with_raised(&state.syncing, || state.view_scrolled(false));
+        assert!(state.view_scrolled(Side::Preview));
+        let asked = crate::util::with_raised(&state.syncing, || state.view_scrolled(Side::Source));
         assert!(!asked);
-        assert!(state.scrolled_preview.get(), "the preview still leads");
+        assert!(state.leads.get() == Side::Preview, "the preview still leads");
         assert!(
-            state.view_scrolled(false),
+            state.view_scrolled(Side::Source),
             "and once the sync is over, a scroll counts again"
         );
     }

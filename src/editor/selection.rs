@@ -16,12 +16,20 @@ use crate::preview::map::{Shown, preview_offset};
 use crate::util::constant;
 use crate::util::{contained, from_nsrange, shown_from_ns, shown_to_ns};
 
+/// Which view has the focus.
+#[derive(Clone, Copy, Default, PartialEq, Debug)]
+enum Focus {
+    #[default]
+    Source,
+    /// The source then shows its selection as a highlight: a text view without focus draws its own selection grey,
+    /// whatever colour is set for it.
+    Preview { source_selection: NSRange },
+}
+
 /// The selection of the focused view, shown as highlight in the other one.
 #[derive(Default)]
 pub(super) struct SelectionMarks {
-    /// The source selection while the preview has the focus. The source then shows it as a highlight: a text view
-    /// without focus draws its own selection grey, whatever colour is set for it.
-    source_mirror: Cell<Option<NSRange>>,
+    focus: Cell<Focus>,
     /// Ranges currently highlighted as the other view's selection.
     source: Cell<Option<NSRange>>,
     preview: Cell<Option<NSRange>>,
@@ -37,11 +45,22 @@ impl SelectionMarks {
 
     /// What a source selection of `range` comes to: the selection of the view itself and a highlight, if it needs one.
     fn source_selection(&self, range: NSRange) -> (NSRange, Option<NSRange>) {
-        if self.source_mirror.get().is_some() {
-            self.source_mirror.set(Some(range));
-            (NSRange::new(range.location, 0), Some(range))
-        } else {
-            (range, None)
+        match self.focus.get() {
+            Focus::Source => (range, None),
+            Focus::Preview { .. } => {
+                self.focus.set(Focus::Preview {
+                    source_selection: range,
+                });
+                (NSRange::new(range.location, 0), Some(range))
+            }
+        }
+    }
+
+    /// The source selection that shows as a highlight.
+    fn mirrored(&self) -> Option<NSRange> {
+        match self.focus.get() {
+            Focus::Source => None,
+            Focus::Preview { source_selection } => Some(source_selection),
         }
     }
 }
@@ -83,7 +102,7 @@ impl<'a> Selection<'a> {
 impl Selection<'_> {
     /// The preview has the focus, and the source shows its selection as a highlight.
     pub(super) fn mirrors_source(&self) -> bool {
-        self.state.source_mirror.get().is_some()
+        self.state.mirrored().is_some()
     }
 
     pub(super) fn in_preview(&self) -> Option<NSRange> {
@@ -94,8 +113,7 @@ impl Selection<'_> {
     pub(super) fn source_range(&self) -> Range<U16> {
         let r = self
             .state
-            .source_mirror
-            .get()
+            .mirrored()
             .unwrap_or_else(|| self.host.panes().source().selected_range());
         from_nsrange(r)
     }
@@ -125,16 +143,21 @@ impl Selection<'_> {
     /// The preview takes the focus: the source selection turns into a highlight.
     pub(super) fn preview_became_focused(&self) {
         self.mark(Side::Preview, None);
-        if self.state.source_mirror.get().is_none() {
+        if self.state.focus.get() == Focus::Source {
             let range = self.host.panes().source().selected_range();
-            self.state.source_mirror.set(Some(range));
+            self.state.focus.set(Focus::Preview {
+                source_selection: range,
+            });
             self.set_source_selection(range);
         }
     }
 
     /// The source takes the focus: its highlight becomes the real selection again.
     pub(super) fn source_became_focused(&self) {
-        if let Some(range) = self.state.source_mirror.take() {
+        if let Focus::Preview {
+            source_selection: range,
+        } = self.state.focus.take()
+        {
             self.mark(Side::Source, None);
             self.host.panes().silently(|views| views.source.setSelectedRange(range));
         }
@@ -167,7 +190,7 @@ impl Selection<'_> {
     }
 
     pub(super) fn show_marks(&self) {
-        if let Some(range) = self.state.source_mirror.get() {
+        if let Some(range) = self.state.mirrored() {
             self.mark(Side::Source, Some(range));
         } else if !self.host.panes().preview_focused() {
             self.mark_source_selection_in_preview();
@@ -273,10 +296,12 @@ mod tests {
         let range = NSRange::new(4, 3);
         assert_eq!(marks.source_selection(range), (range, None));
 
-        marks.source_mirror.set(Some(NSRange::new(0, 0)));
+        marks.focus.set(Focus::Preview {
+            source_selection: NSRange::new(0, 0),
+        });
         assert_eq!(marks.source_selection(range), (NSRange::new(4, 0), Some(range)));
         assert_eq!(
-            marks.source_mirror.get(),
+            marks.mirrored(),
             Some(range),
             "the highlight stands for the selection from now on"
         );

@@ -570,9 +570,12 @@ impl Renderer {
             .is_some_and(|page| std::ptr::eq(web, &*page.web))
     }
 
-    /// The web process ended: the page loads again in a new one.
+    /// The web process ended: the page loads again in a new one, unless it keeps ending before the page is there.
     fn restart(&self) {
         self.lost_page();
+        if !self.queue.borrow().may_load_again() {
+            return;
+        }
         if let Some((_, web)) = self.running() {
             webkit::load_bundled_page(&web, PAGE);
         }

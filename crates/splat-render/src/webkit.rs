@@ -109,10 +109,12 @@ const OFFLINE_RULES: &str = r#"[
 type WaitingForRules = Vec<Box<dyn FnOnce(Option<&WKContentRuleList>)>>;
 
 #[derive(Default)]
-struct Rules {
-    /// `Some(None)` once compiling failed: the pages then still have their policy.
-    compiled: Option<Option<Retained<WKContentRuleList>>>,
-    waiting: Option<WaitingForRules>,
+enum Rules {
+    #[default]
+    NotAskedFor,
+    Compiling(WaitingForRules),
+    /// `None` when compiling failed: the pages then still have their policy.
+    Compiled(Option<Retained<WKContentRuleList>>),
 }
 
 thread_local! {
@@ -121,15 +123,22 @@ thread_local! {
 
 /// Runs `then` with the compiled offline rules; the first call compiles them, which takes a moment.
 fn offline(then: impl FnOnce(Option<&WKContentRuleList>) + 'static) {
-    if let Some(compiled) = RULES.with(|r| r.borrow().compiled.clone()) {
-        then(compiled.as_deref());
+    let compiled = RULES.with_borrow(|rules| match rules {
+        Rules::Compiled(list) => Some(list.clone()),
+        _ => None,
+    });
+    if let Some(list) = compiled {
+        then(list.as_deref());
         return;
     }
-    let first = RULES.with(|r| {
-        let mut r = r.borrow_mut();
-        let first = r.waiting.is_none();
-        r.waiting.get_or_insert_with(Vec::new).push(Box::new(then));
-        first
+    let first = RULES.with_borrow_mut(|rules| {
+        if let Rules::Compiling(waiting) = rules {
+            waiting.push(Box::new(then));
+            false
+        } else {
+            *rules = Rules::Compiling(vec![Box::new(then)]);
+            true
+        }
     });
     if first && let Some(mtm) = MainThreadMarker::new() {
         compile_offline_rules(mtm);
@@ -146,13 +155,10 @@ fn compile_offline_rules(mtm: MainThreadMarker) {
                 error.map_or(0, |e| e.code()),
             );
         }
-        let waiting = RULES.with(|r| {
-            let mut r = r.borrow_mut();
-            r.compiled = Some(list.clone());
-            r.waiting.take().unwrap_or_default()
-        });
-        for then in waiting {
-            then(list.as_deref());
+        if let Rules::Compiling(waiting) = RULES.replace(Rules::Compiled(list.clone())) {
+            for then in waiting {
+                then(list.as_deref());
+            }
         }
     });
     // SAFETY: The default store on the main thread, with rules in WebKit's JSON format and a handler for the result.

@@ -1,7 +1,7 @@
 //! The popover that edits a formula or diagram: building blocks, syntax colors, an error line and, for formulas,
 //! the visual editor.
 
-use std::cell::{Cell, RefCell};
+use std::cell::{Cell, Ref, RefCell};
 use std::ops::Range;
 
 use objc2::rc::Retained;
@@ -143,20 +143,55 @@ struct AtomEdit {
 }
 
 #[derive(Default)]
-pub(super) struct Atoms {
-    edit: RefCell<Option<AtomEdit>>,
-    /// Start of the formula or diagram whose editor just closed; the caret resting on it does not reopen it.
-    closed: Cell<Option<Byte>>,
+enum Editor {
+    #[default]
+    Closed,
+    /// It closed on the formula or diagram starting here; the caret resting on it does not reopen it.
+    JustClosed(Byte),
+    Open(AtomEdit),
 }
+
+#[derive(Default)]
+pub(super) struct Atoms(RefCell<Editor>);
 
 impl Atoms {
     /// Whether the caret resting on the formula starting at `start` opens its editor.
     fn opens_at(&self, start: Byte) -> bool {
-        self.closed.get() != Some(start)
+        !matches!(*self.0.borrow(), Editor::JustClosed(closed) if closed == start)
     }
 
     fn forget_closed(&self) {
-        self.closed.set(None);
+        let mut editor = self.0.borrow_mut();
+        if let Editor::JustClosed(_) = *editor {
+            *editor = Editor::Closed;
+        }
+    }
+
+    fn open(&self) -> Option<Ref<'_, AtomEdit>> {
+        Ref::filter_map(self.0.borrow(), |editor| match editor {
+            Editor::Open(edit) => Some(edit),
+            _ => None,
+        })
+        .ok()
+    }
+
+    fn started(&self, edit: AtomEdit) {
+        self.0.replace(Editor::Open(edit));
+    }
+
+    fn take_open(&self) -> Option<AtomEdit> {
+        let mut editor = self.0.borrow_mut();
+        match std::mem::take(&mut *editor) {
+            Editor::Open(edit) => Some(edit),
+            other => {
+                *editor = other;
+                None
+            }
+        }
+    }
+
+    fn closed_at(&self, start: Byte) {
+        self.0.replace(Editor::JustClosed(start));
     }
 }
 
@@ -338,27 +373,23 @@ fn mode_switch(target: &AnyObject, visual: bool, width: f64, mtm: MainThreadMark
 #[cfg(feature = "selftest")]
 impl AtomEditor<'_> {
     pub(super) fn is_open(&self) -> bool {
-        self.state.edit.borrow().is_some()
+        self.state.open().is_some()
     }
 
     pub(super) fn code_view(&self) -> Option<Retained<NSTextView>> {
-        self.state.edit.borrow().as_ref().map(|e| e.view.clone())
+        self.state.open().as_ref().map(|e| e.view.clone())
     }
 
     pub(super) fn open_popover(&self) -> Option<Retained<NSPopover>> {
-        self.state.edit.borrow().as_ref().map(|e| e.popover.clone())
+        self.state.open().as_ref().map(|e| e.popover.clone())
     }
 
     pub(super) fn status_text(&self) -> Option<String> {
-        self.state
-            .edit
-            .borrow()
-            .as_ref()
-            .map(|e| e.status.stringValue().to_string())
+        self.state.open().as_ref().map(|e| e.status.stringValue().to_string())
     }
 
     pub(super) fn mark_cancelled(&self) {
-        if let Some(edit) = self.state.edit.borrow().as_ref() {
+        if let Some(edit) = self.state.open().as_ref() {
             edit.cancelled.set(true);
         }
     }
@@ -367,7 +398,7 @@ impl AtomEditor<'_> {
 impl AtomEditor<'_> {
     /// The undo history of the editor's code view; every other view has the document's.
     pub(super) fn undo_manager_of(&self, view: &NSTextView) -> Option<Retained<NSUndoManager>> {
-        match self.state.edit.borrow().as_ref() {
+        match self.state.open().as_ref() {
             Some(edit) if std::ptr::eq(&*edit.view, view) => Some(edit.undo.clone()),
             _ => None,
         }
@@ -380,7 +411,7 @@ impl AtomEditor<'_> {
     }
 
     pub(super) fn popover_closed(&self, object: Option<&AnyObject>) {
-        let current = self.state.edit.borrow().as_ref().map(|e| e.popover.clone());
+        let current = self.state.open().as_ref().map(|e| e.popover.clone());
         if let (Some(current), Some(object)) = (current, object)
             && std::ptr::eq(&*current as &AnyObject, object)
         {
@@ -389,7 +420,7 @@ impl AtomEditor<'_> {
     }
 
     pub(super) fn open(&self, range: Range<Byte>, frame: Option<NSRect>) {
-        if self.state.edit.borrow().is_some() {
+        if self.state.open().is_some() {
             return;
         }
         let mtm = self.host.mtm();
@@ -454,7 +485,7 @@ impl AtomEditor<'_> {
         let popover = self.popover(&root, size);
 
         let (anchor_view, rect) = self.anchor(range.start, source_at, frame);
-        *self.state.edit.borrow_mut() = Some(AtomEdit {
+        self.state.started(AtomEdit {
             popover: popover.clone(),
             view: view.clone(),
             start: content.start,
@@ -475,7 +506,7 @@ impl AtomEditor<'_> {
         self.show_status();
         popover.showRelativeToRect_ofView_preferredEdge(rect, anchor_view, NSRectEdge::MaxY);
         if !popover.isShown() && !crate::test_hooks::keeps_unshown_editor() {
-            let never_shown = self.state.edit.borrow_mut().take();
+            let never_shown = self.state.take_open();
             drop(never_shown);
             return;
         }
@@ -566,7 +597,7 @@ impl AtomEditor<'_> {
     /// Switches a formula popover between the visual editor and the LaTeX code.
     pub(super) fn set_visual(&self, visual: bool) {
         let (root, frame, scroll, latex, view) = {
-            let edit = self.state.edit.borrow();
+            let edit = self.state.open();
             let Some(e) = edit.as_ref() else { return };
             if !matches!(e.kind, AtomKind::Formula { .. }) {
                 return;
@@ -614,7 +645,7 @@ impl AtomEditor<'_> {
     /// The visual editor changed the formula: keep the code view and the document in step.
     pub(super) fn visual_formula_changed(&self, latex: &str) {
         let view = {
-            let edit = self.state.edit.borrow();
+            let edit = self.state.open();
             let Some(e) = edit.as_ref() else { return };
             e.view.clone()
         };
@@ -627,7 +658,7 @@ impl AtomEditor<'_> {
 
     pub(super) fn cancel(&self) {
         let popover = {
-            let edit = self.state.edit.borrow();
+            let edit = self.state.open();
             edit.as_ref().map(|e| {
                 e.cancelled.set(true);
                 e.popover.clone()
@@ -641,7 +672,7 @@ impl AtomEditor<'_> {
     /// A building-block control was used; the tag says which one.
     pub(super) fn snippet(&self, tag: isize) {
         let (kind, visual, view) = {
-            let edit = self.state.edit.borrow();
+            let edit = self.state.open();
             let Some(e) = edit.as_ref() else { return };
             (e.kind, e.visual.get(), e.view.clone())
         };
@@ -689,7 +720,7 @@ impl AtomEditor<'_> {
     /// Tab and Shift-Tab in the formula code jump between placeholders.
     pub(super) fn tab(&self, way: Direction) -> bool {
         let view = {
-            let edit = self.state.edit.borrow();
+            let edit = self.state.open();
             match edit.as_ref() {
                 Some(e) if matches!(e.kind, AtomKind::Formula { .. }) => e.view.clone(),
                 _ => return false,
@@ -709,7 +740,7 @@ impl AtomEditor<'_> {
     /// Colors the TeX or Mermaid code in the popover. Attribute changes stay out of the undo history.
     pub(super) fn color_code(&self) {
         let (view, lang) = {
-            let edit = self.state.edit.borrow();
+            let edit = self.state.open();
             let Some(e) = edit.as_ref() else { return };
             (
                 e.view.clone(),
@@ -744,8 +775,7 @@ impl AtomEditor<'_> {
     pub(super) fn show_status(&self) {
         let Some((status, kind, diagram, visual)) = self
             .state
-            .edit
-            .borrow()
+            .open()
             .as_ref()
             .map(|e| (e.status.clone(), e.kind, e.diagram, e.visual.get()))
         else {
@@ -777,7 +807,7 @@ impl AtomEditor<'_> {
 
     /// Render key of the formula or diagram being edited, as the preview requests it.
     fn render_key(&self) -> Option<js::Key> {
-        let start = self.state.edit.borrow().as_ref()?.start;
+        let start = self.state.open().as_ref()?.start;
         let dark = self.host.is_dark();
         let macros = self.host.model().read(|st| st.macros());
         self.host
@@ -820,7 +850,7 @@ mod tests {
     fn the_caret_resting_on_a_closed_editor_opens_it_only_after_leaving() {
         let atoms = Atoms::default();
         assert!(atoms.opens_at(Byte::new(3)));
-        atoms.closed.set(Some(Byte::new(3)));
+        atoms.closed_at(Byte::new(3));
         assert!(!atoms.opens_at(Byte::new(3)));
         assert!(atoms.opens_at(Byte::new(9)), "another formula opens right away");
         atoms.forget_closed();

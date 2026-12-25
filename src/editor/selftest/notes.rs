@@ -371,6 +371,7 @@ pub(super) fn note_steps() -> Vec<Step> {
         link_and_search_steps(),
         rename_steps(),
         name_taken_steps(),
+        search_and_folder_steps(),
     ]
     .into_iter()
     .flatten()
@@ -683,6 +684,89 @@ fn name_taken_steps() -> Vec<Step> {
             );
             perform(&c.e, Action::ToggleOutline.spec().selector, 0);
         }),
+    ]
+}
+
+/// A search whose folder changes, is not there or cannot be looked at yet.
+fn search_and_folder_steps() -> Vec<Step> {
+    let found = |c: &Ctx| {
+        let notes = c.e.notes();
+        if notes.is_searching() {
+            Vec::new()
+        } else {
+            notes.hit_paths()
+        }
+    };
+    vec![
+        applied(|c| {
+            c.e.note_event(NoteEvent::TabChosen(SidebarTab::Search));
+            c.e.note_event(NoteEvent::Search("äpfel".to_string()));
+        }),
+        when(
+            "the search through the whole folder",
+            move |c| found(c).len() == 2,
+            |c| c.e.use_notes_folder(doc_dir(c).join("Unterordner")),
+        ),
+        when(
+            "the search through the other folder",
+            move |c| found(c).len() == 1,
+            |c| {
+                let paths = c.e.notes().hit_paths();
+                check(
+                    "a search follows the folder the sidebar shows",
+                    paths.iter().all(|p| p.ends_with("Unterordner/Neu.md")),
+                    &format!("{paths:?}"),
+                );
+                super::super::notes::Notes::without_free_threads(|| c.e.use_notes_folder(doc_dir(c)));
+                let status = c.e.notes().search_status();
+                check(
+                    "a search that cannot start does not say that it runs",
+                    status.is_empty(),
+                    &status,
+                );
+                c.e.notes().rescan();
+                // Turned away while the walk is under way, which must go on to its end.
+                super::super::notes::Notes::without_free_threads(|| c.e.notes().rescan());
+            },
+        ),
+        when(
+            "the search that waited for the folder",
+            move |c| found(c).len() == 2,
+            |c| {
+                let paths = c.e.notes().tree_paths();
+                check(
+                    "a walk turned away leaves the one under way alone",
+                    paths.len() == 3,
+                    &format!("{paths:?}"),
+                );
+                let untitled = NSDocumentController::sharedDocumentController(c.e.mtm())
+                    .openUntitledDocumentAndDisplay_error(true)
+                    .ok()
+                    .and_then(|d| d.downcast::<MdDocument>().ok());
+                let status = untitled.as_ref().and_then(|d| d.editor()).map(|e| {
+                    e.note_event(NoteEvent::TabChosen(SidebarTab::Search));
+                    e.note_event(NoteEvent::Search("äpfel".to_string()));
+                    let status = e.notes().search_status();
+                    e.note_event(NoteEvent::Search(String::new()));
+                    e.note_event(NoteEvent::TabChosen(SidebarTab::Outline));
+                    status
+                });
+                check(
+                    "a search without a folder says so",
+                    status.as_deref() == Some(crate::i18n::t("Kein Ordner")),
+                    &format!("{status:?}"),
+                );
+                if let Some(untitled) = untitled {
+                    untitled.close();
+                }
+                if let Some(window) = c.e.window() {
+                    window.makeKeyAndOrderFront(None);
+                }
+                c.e.note_event(NoteEvent::Search(String::new()));
+                c.e.note_event(NoteEvent::TabChosen(SidebarTab::Outline));
+                perform(&c.e, Action::ToggleOutline.spec().selector, 0);
+            },
+        ),
     ]
 }
 

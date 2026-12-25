@@ -22,6 +22,9 @@ pub struct Mark {
     pub end: usize,
 }
 
+/// A text beyond this shows no marks; comparing it would take longer than a pause in typing.
+pub const MOST_BYTES: usize = splat_git::MAX_TEXT_BYTES;
+
 /// What a look at the repository found.
 pub enum BaseLook {
     /// HEAD stands where it stood.
@@ -34,13 +37,17 @@ pub enum BaseLook {
         path: PathBuf,
         /// The commit.
         commit: Oid,
-        /// Its text there, as the source view holds a text.
-        text: String,
+        /// Its text there, as the source view holds a text; `None` for one beyond `MOST_BYTES`.
+        text: Option<String>,
     },
 }
 
 /// Reads what the file holds in the last commit, unless HEAD still stands on `known`.
 pub fn read_base(file: &Path, known: Option<Oid>) -> BaseLook {
+    read_base_up_to(MOST_BYTES, file, known)
+}
+
+fn read_base_up_to(most: usize, file: &Path, known: Option<Oid>) -> BaseLook {
     let Some(repository) = splat_git::find(file) else {
         return BaseLook::Nothing;
     };
@@ -60,7 +67,7 @@ pub fn read_base(file: &Path, known: Option<Oid>) -> BaseLook {
     BaseLook::New {
         path: file.to_path_buf(),
         commit,
-        text: text.to_string(),
+        text: (text.len() <= most).then(|| text.to_string()),
     }
 }
 
@@ -224,8 +231,16 @@ mod tests {
         let BaseLook::New { commit, text, .. } = read_base(&file, None) else {
             panic!("the file is in the commit");
         };
-        assert_eq!(text, "Text\n", "without its byte order mark, as the text view holds it");
+        assert_eq!(
+            text.as_deref(),
+            Some("Text\n"),
+            "without its byte order mark, as the text view holds it"
+        );
         assert!(matches!(read_base(&file, Some(commit)), BaseLook::Unchanged));
+        assert!(
+            matches!(read_base_up_to(4, &file, None), BaseLook::New { commit: at, text: None, .. } if at == commit),
+            "a text too large to compare still says at which commit, so that nobody reads it again"
+        );
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

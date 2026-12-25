@@ -89,6 +89,9 @@ a save over the file of another program asks first and leaves file and text alon
 a saved document needs no copy
 a saved file holds exactly the text of the source
 a search finds every case and only notes
+a search follows the folder the sidebar shows
+a search that cannot start does not say that it runs
+a search without a folder says so
 a selection is counted without its marks, beside the count of the whole text
 a sequence diagram is undone in one step
 a sequence diagram writes exactly its text
@@ -101,6 +104,7 @@ a template can be taken away
 a text as it was committed has no marks
 a toolbar command is undone in one step
 a toolbar group runs the command of its segment
+a walk turned away leaves the one under way alone
 aligning the table is undone in one step
 aligning the table writes exactly its text
 an alert box is undone in one step

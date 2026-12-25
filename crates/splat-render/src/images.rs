@@ -36,16 +36,21 @@ enum ImageLoad {
 }
 
 struct Done {
-    found: Option<Rendered>,
+    /// `None` when the file showed nothing.
+    picture: Option<Picture>,
     /// The file the image came from, which a search may have found below the document, and how it looked then.
     file: PathBuf,
     seen: Stamp,
-    /// What the pixels shown were decoded for.
-    decode: Option<Decode>,
     /// The longest side the load was allowed, which for one that failed says whether paper may try again.
     side: u32,
     bytes: usize,
     wanted: Arc<Wanted>,
+}
+
+struct Picture {
+    shown: Rendered,
+    /// What its pixels were decoded for.
+    decode: Decode,
     /// A decode with more pixels is under way.
     growing: bool,
 }
@@ -218,15 +223,16 @@ impl ImageStore {
         };
         match self.files.get_mut(&path) {
             Some(ImageLoad::Done(done)) => {
-                if done.found.is_some() && done.decode.is_some_and(|decode| !decode.serves(need)) {
+                let picture = done.picture.as_mut()?;
+                if !picture.decode.serves(need) {
                     done.wanted.raise(need);
                     // While memory is short a larger decode would only be refused, and the refusal shown again.
-                    if !done.growing && room_for_more() {
-                        done.growing = true;
+                    if !picture.growing && room_for_more() {
+                        picture.growing = true;
                         read_in_background(path, doc_dir, requester, done.wanted.clone(), true);
                     }
                 }
-                return done.found.clone();
+                return Some(picture.shown.clone());
             }
             Some(ImageLoad::Loading(wanted)) => {
                 wanted.raise(need);
@@ -244,8 +250,8 @@ impl ImageStore {
     /// wait for a load under way either, as it prints once.
     fn on_paper(&self, path: PathBuf, doc_dir: Option<&Path>, need: Fit) -> Option<Rendered> {
         if let Some(ImageLoad::Done(done)) = self.files.get(&path) {
-            match done.decode {
-                Some(decode) if decode.serves(need) => return done.found.clone(),
+            match &done.picture {
+                Some(picture) if picture.decode.serves(need) => return Some(picture.shown.clone()),
                 None if done.side >= need.side => return None,
                 _ => {}
             }
@@ -320,7 +326,7 @@ impl ImageStore {
         let shown = self
             .files
             .values()
-            .filter(|slot| matches!(slot, ImageLoad::Done(done) if done.found.is_some()))
+            .filter(|slot| matches!(slot, ImageLoad::Done(done) if done.picture.is_some()))
             .count();
         (
             shown,
@@ -332,7 +338,7 @@ impl ImageStore {
     #[cfg(feature = "selftest")]
     pub fn shown(&self, path: &Path) -> Option<bool> {
         match self.files.get(path)? {
-            ImageLoad::Done(done) => Some(done.found.is_some()),
+            ImageLoad::Done(done) => Some(done.picture.is_some()),
             ImageLoad::Loading(_) => None,
         }
     }
@@ -341,7 +347,7 @@ impl ImageStore {
     #[cfg(feature = "selftest")]
     pub fn shown_size(&self, path: &Path) -> Option<objc2_foundation::NSSize> {
         match self.files.get(path)? {
-            ImageLoad::Done(done) => done.found.as_ref().map(|r| r.image.size()),
+            ImageLoad::Done(done) => done.picture.as_ref().map(|p| p.shown.image.size()),
             ImageLoad::Loading(_) => None,
         }
     }
@@ -350,7 +356,7 @@ impl ImageStore {
     #[cfg(feature = "selftest")]
     pub fn decoded(&self, path: &Path) -> Option<((u32, u32), bool)> {
         match self.files.get(path)? {
-            ImageLoad::Done(done) => Some((done.decode?.pixels, done.growing)),
+            ImageLoad::Done(done) => done.picture.as_ref().map(|p| (p.decode.pixels, p.growing)),
             ImageLoad::Loading(_) => None,
         }
     }
@@ -364,10 +370,15 @@ impl ImageStore {
     pub fn finish(&mut self, path: PathBuf, file: ImageFile) -> bool {
         let (wanted, growing) = match self.files.get_mut(&path) {
             Some(ImageLoad::Done(done)) if file.grows && file.loaded.is_none() => {
-                done.growing = false;
+                if let Some(picture) = &mut done.picture {
+                    picture.growing = false;
+                }
                 return false;
             }
-            Some(ImageLoad::Done(done)) => (done.wanted.clone(), done.growing && !file.grows),
+            Some(ImageLoad::Done(done)) => {
+                let growing = done.picture.as_ref().is_some_and(|picture| picture.growing);
+                (done.wanted.clone(), growing && !file.grows)
+            }
             Some(ImageLoad::Loading(wanted)) => (wanted.clone(), false),
             // What stopped showing while it grew has no use for more pixels.
             None if file.grows => return false,
@@ -380,14 +391,16 @@ impl ImageStore {
         count_decoded(to_isize(bytes));
         let decode = file.loaded.as_ref().and_then(|loaded| Decode::of(loaded, file.fit));
         let done = Done {
-            found: file.loaded.and_then(rendered),
+            picture: file
+                .loaded
+                .and_then(rendered)
+                .zip(decode)
+                .map(|(shown, decode)| Picture { shown, decode, growing }),
             file: file.file,
             seen: file.seen,
-            decode,
             side: file.fit.side,
             bytes,
             wanted,
-            growing,
         };
         self.dimmed.remove(path.to_string_lossy().as_ref());
         if let Some(ImageLoad::Done(old)) = self.files.insert(path, ImageLoad::Done(done)) {

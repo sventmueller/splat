@@ -19,11 +19,30 @@ impl Owner {
     }
 }
 
+/// How far the page is.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Page {
+    /// Not there yet, after this many attempts to load it since it last was.
+    Loading {
+        tries: u32,
+    },
+    Ready,
+}
+
+/// How far a key is.
+enum Stage<V> {
+    /// It waits, renders or is being converted.
+    Queued {
+        /// WebKit went away while rendering it, and this is its second chance.
+        again: bool,
+    },
+    Done(V),
+    Failed,
+}
+
 /// What waits for WebKit, what it renders now and what came of it, by key.
 pub struct RenderQueue<K, V> {
-    ready: bool,
-    /// Attempts to load the page since it last finished loading.
-    loads: u32,
+    page: Page,
     /// The key being rendered.
     current: Option<K>,
     /// A number identifying the current attempt, for its time limit and for answers that come too late.
@@ -34,11 +53,8 @@ pub struct RenderQueue<K, V> {
     turns: VecDeque<Owner>,
     /// What each owner last asked for.
     wanted: HashMap<Owner, HashSet<K>>,
-    pending: HashSet<K>,
-    failed: HashSet<K>,
-    /// Keys that already got their second chance after WebKit went away while rendering them.
-    retried: HashSet<K>,
-    done: HashMap<K, V>,
+    stages: HashMap<K, Stage<V>>,
+    /// What the renderer said, which arrives before a key counts as failed.
     errors: HashMap<K, String>,
     /// Last time each key was requested, so the least recently used ones are dropped first.
     used: HashMap<K, u64>,
@@ -53,17 +69,13 @@ pub struct RenderQueue<K, V> {
 impl<K: Clone + Eq + Hash, V: Clone> Default for RenderQueue<K, V> {
     fn default() -> Self {
         RenderQueue {
-            ready: false,
-            loads: 0,
+            page: Page::Loading { tries: 0 },
             current: None,
             job: 0,
             waiting: HashMap::new(),
             turns: VecDeque::new(),
             wanted: HashMap::new(),
-            pending: HashSet::new(),
-            failed: HashSet::new(),
-            retried: HashSet::new(),
-            done: HashMap::new(),
+            stages: HashMap::new(),
             errors: HashMap::new(),
             used: HashMap::new(),
             tick: 0,
@@ -77,19 +89,27 @@ impl<K: Clone + Eq + Hash, V: Clone> Default for RenderQueue<K, V> {
 impl<K: Clone + Eq + Hash, V: Clone> RenderQueue<K, V> {
     /// The page finished loading.
     pub fn page_ready(&mut self) {
-        self.ready = true;
-        self.loads = 0;
+        self.page = Page::Ready;
     }
 
     /// A load of the page starts; the number of the attempt that may give up on it.
     pub fn load_started(&mut self) -> u64 {
-        self.loads += 1;
+        let before = match self.page {
+            Page::Loading { tries } => tries,
+            Page::Ready => 0,
+        };
+        self.page = Page::Loading { tries: before + 1 };
         self.job
     }
 
     /// The time limit of the load in attempt `job` ran out: whether to try once more.
     pub fn load_timed_out(&self, job: u64) -> bool {
-        job == self.job && !self.ready && self.loads < MAX_LOADS
+        job == self.job && self.may_load_again()
+    }
+
+    /// Whether a page that is not there may try once more, however its last attempt ended.
+    pub fn may_load_again(&self) -> bool {
+        matches!(self.page, Page::Loading { tries } if tries < MAX_LOADS)
     }
 
     /// All that `owner` needs now: what is neither rendered, failed nor queued gets queued, and what nobody needs any longer
@@ -99,7 +119,8 @@ impl<K: Clone + Eq + Hash, V: Clone> RenderQueue<K, V> {
         let mut wanted = HashSet::with_capacity(keys.len());
         for key in keys {
             self.used.insert(key.clone(), self.tick);
-            if !self.done.contains_key(&key) && !self.failed.contains(&key) && self.pending.insert(key.clone()) {
+            if !self.stages.contains_key(&key) {
+                self.stages.insert(key.clone(), Stage::Queued { again: false });
                 self.enqueue(owner, key.clone());
             }
             wanted.insert(key);
@@ -119,7 +140,7 @@ impl<K: Clone + Eq + Hash, V: Clone> RenderQueue<K, V> {
         let Self {
             waiting,
             wanted,
-            pending,
+            stages,
             used,
             ..
         } = self;
@@ -127,7 +148,7 @@ impl<K: Clone + Eq + Hash, V: Clone> RenderQueue<K, V> {
             queue.retain(|key| {
                 let keep = wanted.values().any(|keys| keys.contains(key));
                 if !keep {
-                    pending.remove(key);
+                    stages.remove(key);
                     used.remove(key);
                 }
                 keep
@@ -144,7 +165,7 @@ impl<K: Clone + Eq + Hash, V: Clone> RenderQueue<K, V> {
             match self.owner_of(&key) {
                 Some(other) => self.enqueue(other, key),
                 None => {
-                    self.pending.remove(&key);
+                    self.stages.remove(&key);
                     self.used.remove(&key);
                 }
             }
@@ -161,7 +182,7 @@ impl<K: Clone + Eq + Hash, V: Clone> RenderQueue<K, V> {
         reason = "it hands the page its next key, which ends no iteration"
     )]
     pub fn next(&mut self) -> Option<(K, u64)> {
-        if !self.ready || self.current.is_some() {
+        if self.page != Page::Ready || self.current.is_some() {
             return None;
         }
         let key = self.next_in_turn()?;
@@ -208,18 +229,9 @@ impl<K: Clone + Eq + Hash, V: Clone> RenderQueue<K, V> {
 
     /// The result for `key`; `None` means it failed. Whether it can now be shown.
     pub fn store(&mut self, key: K, result: Option<V>) -> bool {
-        self.pending.remove(&key);
-        self.retried.remove(&key);
-        match result {
-            Some(value) => {
-                self.done.insert(key, value);
-                true
-            }
-            None => {
-                self.failed.insert(key);
-                false
-            }
-        }
+        let shows = result.is_some();
+        self.stages.insert(key, result.map_or(Stage::Failed, Stage::Done));
+        shows
     }
 
     /// How much memory the result for `key` holds; a picture of a large diagram can take as much as a thousand formulas.
@@ -250,19 +262,23 @@ impl<K: Clone + Eq + Hash, V: Clone> RenderQueue<K, V> {
     pub fn lost_page(&mut self) {
         if let Some(key) = self.current.take() {
             match self.owner_of(&key) {
-                Some(owner) if self.retried.insert(key.clone()) => self.enqueue(owner, key),
-                Some(_) => {
+                Some(_) if matches!(self.stages.get(&key), Some(Stage::Queued { again: true })) => {
                     self.store(key, None);
                 }
+                Some(owner) => {
+                    self.stages.insert(key.clone(), Stage::Queued { again: true });
+                    self.enqueue(owner, key);
+                }
                 None => {
-                    self.pending.remove(&key);
-                    self.retried.remove(&key);
+                    self.stages.remove(&key);
                     self.used.remove(&key);
                 }
             }
         }
         self.job += 1;
-        self.ready = false;
+        if self.page == Page::Ready {
+            self.page = Page::Loading { tries: 0 };
+        }
     }
 
     /// Nothing is queued, rendering or converting.
@@ -277,7 +293,10 @@ impl<K: Clone + Eq + Hash, V: Clone> RenderQueue<K, V> {
 
     /// The result for `key`, once it is rendered.
     pub fn rendered(&self, key: &K) -> Option<&V> {
-        self.done.get(key)
+        match self.stages.get(key) {
+            Some(Stage::Done(value)) => Some(value),
+            _ => None,
+        }
     }
 
     /// What a finished render reports: `None` while the key is still queued, else whether it worked, with the error of
@@ -286,27 +305,28 @@ impl<K: Clone + Eq + Hash, V: Clone> RenderQueue<K, V> {
         if let Some(message) = self.errors.get(key) {
             return Some(Err(Some(message.clone())));
         }
-        if self.done.contains_key(key) {
-            return Some(Ok(()));
+        match self.stages.get(key)? {
+            Stage::Queued { .. } => None,
+            Stage::Done(_) => Some(Ok(())),
+            Stage::Failed => Some(Err(None)),
         }
-        self.failed.contains(key).then_some(Err(None))
     }
 
     /// Drops the results no open document wants, the least recently asked for first, until at most `limit` of them
     /// holding at most `budget` bytes are left, and returns them. What a document wants stays, however much it is:
     /// dropping it would only make the document request it again.
     pub fn evict(&mut self, limit: usize, budget: usize) -> Vec<K> {
-        if self.done.len() + self.failed.len() <= limit && self.bytes <= budget {
+        let ended = |stage: &Stage<V>| !matches!(stage, Stage::Queued { .. });
+        if self.bytes <= budget && self.stages.values().filter(|stage| ended(stage)).count() <= limit {
             return Vec::new();
         }
         let gone: Vec<K> = {
             let wanted: HashSet<&K> = self.wanted.values().flatten().collect();
             let mut unwanted: Vec<(u64, &K)> = self
-                .done
-                .keys()
-                .chain(self.failed.iter())
-                .filter(|key| !wanted.contains(key))
-                .map(|key| (self.used.get(key).copied().unwrap_or(0), key))
+                .stages
+                .iter()
+                .filter(|(key, stage)| ended(stage) && !wanted.contains(key))
+                .map(|(key, _)| (self.used.get(key).copied().unwrap_or(0), key))
                 .collect();
             unwanted.sort_unstable_by_key(|(used, _)| *used);
             let size = |key: &K| self.sizes.get(key).copied().unwrap_or(0);
@@ -324,8 +344,7 @@ impl<K: Clone + Eq + Hash, V: Clone> RenderQueue<K, V> {
             gone
         };
         for key in &gone {
-            self.done.remove(key);
-            self.failed.remove(key);
+            self.stages.remove(key);
             self.errors.remove(key);
             self.used.remove(key);
             self.bytes -= self.sizes.remove(key).unwrap_or(0);
@@ -381,7 +400,7 @@ mod tests {
         q.request(ONE, vec![]);
         assert!(q.timed_out(job));
         q.lost_page();
-        assert!(q.used.is_empty() && q.pending.is_empty(), "{:?}", q.used.keys());
+        assert!(q.used.is_empty() && q.stages.is_empty(), "{:?}", q.used.keys());
         q.page_ready();
         q.request(ONE, vec!["b"]);
         let (key, _) = q.next().unwrap();
@@ -462,6 +481,24 @@ mod tests {
         assert!(!q.load_timed_out(job));
         q.page_ready();
         assert!(!q.load_timed_out(job));
+    }
+
+    #[test]
+    fn a_page_whose_process_ends_while_it_loads_is_given_up_on() {
+        let mut q = ready();
+        q.request(ONE, vec!["a"]);
+        q.lost_page();
+        let mut loads = 0;
+        while q.may_load_again() {
+            q.load_started();
+            q.lost_page();
+            loads += 1;
+            assert!(loads <= MAX_LOADS);
+        }
+        assert_eq!(loads, MAX_LOADS);
+        q.page_ready();
+        q.lost_page();
+        assert!(q.may_load_again(), "a page that was there starts over");
     }
 
     #[test]
@@ -606,7 +643,7 @@ mod tests {
         q.store(first, Some(0));
         assert_eq!(q.next().unwrap().0, "d");
         q.request(ONE, vec!["a"]);
-        assert!(q.pending.contains("a"), "asked for again, it queues again");
+        assert!(q.waits(), "asked for again, it queues again");
     }
 
     #[test]
@@ -633,7 +670,7 @@ mod tests {
         q.store(running, Some(0));
         assert!(q.idle());
         assert!(q.next().is_none());
-        assert!(q.pending.is_empty());
+        assert!(!q.stages.values().any(|stage| matches!(stage, Stage::Queued { .. })));
     }
 
     #[test]
@@ -645,7 +682,7 @@ mod tests {
         q.lost_page();
         q.page_ready();
         assert!(q.next().is_none());
-        assert!(q.pending.is_empty() && q.outcome(&"a").is_none());
+        assert!(q.stages.is_empty() && q.outcome(&"a").is_none());
     }
 
     #[test]

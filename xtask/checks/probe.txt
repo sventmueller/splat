@@ -47,6 +47,7 @@ a formula renders
 a formula renders in a new page after the old one stopped answering
 a formula with a tag is as wide as it needs to be
 a full disk leaves the file whole and the text unsaved
+a grant pastes nothing that came to the pasteboard after the paste
 a granted folder is kept, taken up again at the next start, and the panel asks for it
 a graph behind a comment with a brace takes the colors of the page
 a heading is undone in one step
