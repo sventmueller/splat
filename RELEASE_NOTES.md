@@ -1,2 +1,4 @@
-- **Less memory.** When macOS runs short of memory, Splat ends the hidden renderer for formulas and diagrams (about 150 MB) at once instead of after two minutes, and typing in a formula no longer leaves a little memory behind with each keystroke.
-- **Smaller app.** Pictures are scaled with macOS's own image routines, which makes Splat some 5 MB smaller.
+- **Mermaid 13.** Diagrams render with the new Mermaid, which adds ZenUML diagrams and the ELK layout. Colours and shapes stay close to what they were; mind maps now spread sideways, and Gantt bars are lighter.
+- **SVG images.** Hindi text is set correctly, and gradients with a focal radius look as they should. Emoji in pictures and formulas draw faster.
+- **Fixes.** The search through your notes starts over when the folder changes. A web image asked for again while its download is being cancelled loads instead of failing. In imported Word files, a paragraph after code stays in its place.
+- **Safer updates.** The updater, Sparkle 2.11.1, brings security fixes.
