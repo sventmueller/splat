@@ -2,6 +2,7 @@
 //! self-tests.
 
 mod app_store;
+mod app_store_connect;
 mod assets;
 mod bundle;
 mod coverage;
@@ -16,6 +17,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
 pub(crate) use app_store::*;
+pub(crate) use app_store_connect::*;
 pub(crate) use assets::*;
 pub(crate) use bundle::*;
 pub(crate) use coverage::*;
@@ -70,7 +72,12 @@ fn main() -> ExitCode {
             })
         }
         Some("dmg") => dmg().map(|p| println!("{}", p.display())),
-        Some("appstore") => app_store().map(|p| println!("{}", p.display())),
+        Some("appstore") => match args.get(1).map(String::as_str) {
+            None => app_store().map(|p| println!("{}", p.display())),
+            Some("submit") => store_submit(),
+            Some("publish") => store_publish(),
+            Some(_) => Err(USAGE.into()),
+        },
         Some("universal") => {
             universal_programs().map(|(app, decoder)| println!("{}\n{}", app.display(), decoder.display()))
         }
@@ -118,7 +125,7 @@ const FLAGS: [&str; 11] = [
 ];
 
 pub(crate) const USAGE: &str =
-    "usage: cargo xtask bundle [--release] [--selftest] | run [--release] | dmg | appstore | universal | check-library | icon | vendor [check|fetch]
+    "usage: cargo xtask bundle [--release] [--selftest] | run [--release] | dmg | appstore [submit|publish] | universal | check-library | icon | vendor [check|fetch]
        cargo xtask selftest probe | gui [--stop-after <check>] [--scenarios] [--only <group>] [--in-back] | resize | typing [--by-hand] | bench <file.md> [--keystroke-ms <n>] [--profile], with --record to write what a run made into xtask/checks
        cargo xtask coverage [--library]";
 

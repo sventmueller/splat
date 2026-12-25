@@ -30,6 +30,8 @@ make profile FILE=<file.md> # the same with a call tree of the whole run, from m
 SPLAT_BENCH_IDLE=1 make bench FILE=<file.md>  # only opening, and how long until pictures, formulas and diagrams are in place
 make release                # make test and coverage-library first, then the store package and the notarized disk image
 make appstore               # make test and coverage-library first, then only the package for the Mac App Store
+make appstore-submit        # upload the released version to App Store Connect and submit it to App Review
+make appstore-publish       # release the approved version in the Mac App Store, which cannot be undone
 ```
 
 The build logic itself lives in the Rust crate [xtask](../xtask/src/main.rs):
@@ -40,6 +42,8 @@ cargo xtask bundle             # target/debug/Splat Debug.app, a separate app th
 cargo xtask run [--release]    # bundle, then open the app
 cargo xtask dmg                # the store package, then dist/Splat-<version>.dmg for distribution, Developer ID, notarized
 cargo xtask appstore           # ~/Downloads/Splat-<version>.pkg for the Mac App Store, Apple Distribution
+cargo xtask appstore submit    # upload that package, write What's New, submit to App Review
+cargo xtask appstore publish   # release the approved version in the store
 cargo xtask icon               # rebuild assets/AppIcon.icns and the README icon from assets/icon-1024.png
 cargo xtask vendor check       # verify the bundled JavaScript against vendor.lock
 cargo xtask vendor fetch       # download it again after changing a version in vendor.lock
@@ -57,6 +61,20 @@ The version is set in one place, `version` under `[workspace.package]` in [Cargo
 
 ## Distribution
 
+### Release checklist
+
+A release goes out through GitHub, the Mac App Store and Homebrew, always through all three:
+
+1. Write `RELEASE_NOTES.md` and [assets/app-store/whats-new.json](../assets/app-store/whats-new.json), the "What's New" of the store in every language, with the version about to be released. The store's text is promotional, names only what users of the store notice since the version live there, leaves out the updater, which the store build lacks, and names no trademark of Apple, for which App Review refused 1.0.13. The maintainer approves both in English and German before the translations are written. Commit both.
+2. `make release`, with the screen unlocked for the notary login.
+3. Push `main`. Installed copies offer the update from then on.
+4. `make appstore-submit`, right after the push. It needs no browser; see [Mac App Store](#mac-app-store).
+5. After CI is green: `cp dist/Splat-<version>.dmg target/Splat.dmg`, then `gh release create v<version> dist/Splat-<version>.dmg target/Splat.dmg --target <full SHA of the release commit>` with notes in the form of the previous release. Check that `https://github.com/sventmueller/splat/releases/latest/download/Splat.dmg` answers.
+6. Set `version` and `sha256` in `Casks/splat.rb` of `sventmueller/homebrew-tap`, push it and check with `brew fetch --cask` and `brew audit --cask` on `sventmueller/tap/splat`.
+7. Once Apple has approved the version, and the maintainer has said so: `make appstore-publish`. Until it is live there, App Store Connect takes no newer version.
+
+### Disk image
+
 `cargo xtask dmg` (or `make release`, which runs `make test` and `make coverage-library` first) first builds the package for the [Mac App Store](#mac-app-store) with the same version, then a release, signs it with your Developer ID, notarizes the app with Apple and staples the ticket, packs it into a read-only disk image compressed with LZMA (`ULMO`, a quarter smaller than zlib) with a link to Applications, notarizes and staples the image as well and checks the result with Gatekeeper. The app carries its own ticket so that a copy installed without the Finder, as Homebrew does, opens offline on first launch too; the two rounds with the notary service take a few minutes each. It first raises the build number in Cargo.toml and Cargo.lock, so that both packages and the feed carry the new version. Only an image that passed every step becomes `dist/Splat-<version>.dmg`, and the run commits it as "Release Splat <version>" with the feed, Cargo.toml and Cargo.lock, nothing else; it refuses to start while those or `dist/` have uncommitted changes. It neither pushes nor publishes. The previous image stays for one more release, since GitHub's raw server may hand out the old update feed for a few minutes after a push; older ones are moved to the trash. A run that fails or is stopped with Control-C before the image reaches `dist/` sets Cargo.toml and Cargo.lock back and leaves `dist/` as it was. Each release adds the full image, about 12 MB, to the repository history. It runs only when called, never as part of a normal build, and needs:
 
 - a "Developer ID Application" certificate in the keychain
@@ -64,6 +82,7 @@ The version is set in one place, `version` under `[workspace.package]` in [Cargo
 - the private key that signs updates, in the login keychain. Sparkle's `generate_keys` created it; its public half is `UPDATE_KEY` in [xtask/src/bundle.rs](../xtask/src/bundle.rs) and inside every installed copy, which accepts only updates signed with it. Keep a backup in a password manager: `target/sparkle-2.11.1/bin/generate_keys -x <file>` exports it, `-f <file>` imports it on another Mac. Without it, installed copies can never be updated again.
 - rustup (`brew install rustup`, which leaves Homebrew's Rust in place)
 - `RELEASE_NOTES.md`, with what this release brings. The update dialog shows it above a line on how to report a problem, so `dmg` stops if the file is empty or still holds the previous release's notes
+- `assets/app-store/whats-new.json` with the version being released
 - the certificates and the profile of the [Mac App Store](#mac-app-store) package
 
 If any of them is missing, `dmg` stops before building. On the first run, macOS asks whether Terminal may control the Finder, which lays out the disk image window. `dmg` then reads the icon positions Finder stored in the image and stops if they are not the intended ones, as when Finder shows hidden files (⇧⌘. hides them) or lacks the permission.
@@ -82,10 +101,15 @@ launchd learns which XPC services an app's frameworks hold only the first time a
 
 ### Mac App Store
 
-`cargo xtask appstore` (or `make appstore`, after `make test` and `make coverage-library`) builds the same universal app without Sparkle, since the store allows no updater but its own, embeds the provisioning profile, signs it with Apple Distribution and packs it into `target/Splat-<version>.pkg`, signed with the installer certificate, with a copy in `~/Downloads`. `make release` builds it as well, before the disk image. Transporter uploads that package to App Store Connect; Apple checks it there instead of notarizing it. It builds the version Cargo.toml sets and raises none, so on its own it rebuilds the version last released; a new version for the store comes from `make release`. It needs, in the login keychain and the developer account of team `TEAM_ID`:
+`cargo xtask appstore` (or `make appstore`, after `make test` and `make coverage-library`) builds the same universal app without Sparkle, since the store allows no updater but its own, embeds the provisioning profile, signs it with Apple Distribution and packs it into `target/Splat-<version>.pkg`, signed with the installer certificate, with a copy in `~/Downloads`. `make release` builds it as well, before the disk image. Apple checks that package in App Store Connect instead of notarizing it. It builds the version Cargo.toml sets and raises none, so on its own it rebuilds the version last released; a new version for the store comes from `make release`. It needs, in the login keychain and the developer account of team `TEAM_ID`:
 
 - an "Apple Distribution" certificate and a "Mac Installer Distribution" certificate, whose identity is named "3rd Party Mac Developer Installer"
 - the App ID `local.splat` and a "Mac App Store Connect" provisioning profile for it, in `~/Library/Developer/Xcode/UserData/Provisioning Profiles`, or named with `PROFILE=<file>`
+
+`cargo xtask appstore submit` (or `make appstore-submit`) brings the version Cargo.toml sets to App Review: it creates the version in App Store Connect, which takes over all texts and screenshots of the one before, writes "What's New" from `assets/app-store/whats-new.json` in every language, uploads the package from `target/` with Xcode's `altool`, waits until Apple has processed the build, attaches it, checks that every screenshot is complete and submits. It can be repeated after a failure and goes on where it stopped; a version already in review it leaves alone. App Store Connect creates a version only once the one before is live or withdrawn. An approved version waits until `cargo xtask appstore publish` (or `make appstore-publish`) releases it. Agreements and legal declarations stay with the account holder, in the browser. Both commands need Xcode and an API key of App Store Connect with the role App Manager or Admin:
+
+- the key as `~/.appstoreconnect/private_keys/AuthKey_<key ID>.p8`, never in the repository
+- its ID and issuer ID in the environment variables `APP_STORE_CONNECT_KEY_ID` and `APP_STORE_CONNECT_ISSUER_ID`
 
 The entitlements are those of the disk image without Sparkle's exceptions, plus the application and team identifiers the profile grants. A test in `tests/structure.rs` fails when the app sends a message whose name starts with an underscore, as App Review refuses methods that are not public; only the self-test may.
 

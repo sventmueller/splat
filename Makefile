@@ -1,6 +1,6 @@
 # Entry points only; the build logic lives in xtask/src/main.rs.
 .DEFAULT_GOAL := help
-.PHONY: help build run universal lint check test test-gui test-long mutants fuzz coverage coverage-library bench profile release appstore
+.PHONY: help build run universal lint check test test-gui test-long mutants fuzz coverage coverage-library bench profile release appstore appstore-submit appstore-publish
 
 ROUNDS ?= 20000
 
@@ -66,8 +66,14 @@ profile: ## The bench with a call tree of the whole run in target/selftest/profi
 	@test -n "$(FILE)" || { echo "usage: make profile FILE=<file.md>"; exit 2; }
 	cargo xtask selftest bench "$(FILE)" --profile
 
-release: test coverage-library ## After make test and coverage-library, with RELEASE_NOTES.md written: raises the version in Cargo.toml, builds the Mac App Store package in ~/Downloads, then dist/Splat-<version>.dmg, notarized, and commits it as "Release Splat <version>"
+release: test coverage-library ## After make test and coverage-library, with RELEASE_NOTES.md and assets/app-store/whats-new.json written: raises the version in Cargo.toml, builds the Mac App Store package in ~/Downloads, then dist/Splat-<version>.dmg, notarized, and commits it as "Release Splat <version>"
 	cargo xtask dmg
 
-appstore: test coverage-library ## After make test and coverage-library: ~/Downloads/Splat-<version>.pkg for Transporter, signed for the Mac App Store, without a disk image; needs its two certificates and profile
+appstore: test coverage-library ## After make test and coverage-library: ~/Downloads/Splat-<version>.pkg, signed for the Mac App Store, without a disk image; needs its two certificates and profile
 	cargo xtask appstore
+
+appstore-submit: ## After make release and the push: uploads the package to App Store Connect, writes What's New and submits it to App Review; needs an API key
+	cargo xtask appstore submit
+
+appstore-publish: ## Releases the version App Review approved in the Mac App Store, which cannot be undone
+	cargo xtask appstore publish

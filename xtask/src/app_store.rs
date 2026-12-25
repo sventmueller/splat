@@ -1,5 +1,5 @@
 //! The build for the Mac App Store: universal, without Sparkle, signed with Apple Distribution and packed into an
-//! installer package that Transporter uploads.
+//! installer package that `store_submit` uploads.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -13,7 +13,7 @@ const PROFILE_DIRS: [&str; 2] = [
 ];
 
 /// Builds `target/Splat-<version>.pkg` of the version Cargo.toml sets for App Store Connect and puts a copy into
-/// `~/Downloads` for Transporter. It raises no version: `cargo xtask dmg` builds it with the one it raises.
+/// `~/Downloads`. It raises no version: `cargo xtask dmg` builds it with the one it raises.
 pub(crate) fn app_store() -> Result<PathBuf, String> {
     app_store_of(&version()?)
 }

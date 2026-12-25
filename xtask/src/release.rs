@@ -31,6 +31,7 @@ pub(crate) fn dmg() -> Result<PathBuf, String> {
     let notes_path = root().join(NOTES);
     let written = fs::read_to_string(&notes_path).map_err(|e| format!("{}: {e}", notes_path.display()))?;
     let notes = release_notes(&written, previous_feed.as_deref())?;
+    require_store_notes(&version)?;
     require_committed(&[VERSIONED[0], VERSIONED[1], "dist"])?;
     let found = deviations(&root())?;
     if !found.is_empty() {
